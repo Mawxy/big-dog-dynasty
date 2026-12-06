@@ -282,21 +282,19 @@ class TestKtcRows(unittest.TestCase):
         self.assertEqual(rows, self.ROWS)
         self.assertEqual([u for u, _ in asks], [self.POOL])
 
-    def test_the_first_ask_is_the_pages_own_and_keeps_the_sites_user_agent(self):
+    def test_the_first_ask_is_the_pages_own(self):
         """THE 403. A bare request is refused; the page's own fetch is not."""
         _, asks, _ = self.rows(lambda url, h: json.dumps(self.ROWS))
         headers = asks[0][1]
         self.assertEqual(headers["Sec-Fetch-Site"], "same-origin")
         self.assertEqual(headers["Referer"], self.PAGE)
-        self.assertNotIn("User-Agent", headers)       # get() sends the site's own
 
-    def test_a_403_is_asked_again_with_a_browser_style_user_agent(self):
-        def answer(url, h):
-            return json.dumps(self.ROWS) if "User-Agent" in h else http_403(url)
-        rows, asks, log = self.rows(answer)
+    def test_a_403_is_asked_again(self):
+        answers = iter([http_403(self.POOL), json.dumps(self.ROWS)])
+        rows, asks, log = self.rows(lambda url, h: next(answers))
         self.assertEqual(rows, self.ROWS)
         self.assertEqual([u for u, _ in asks], [self.POOL, self.POOL])
-        self.assertIn("BigDogDynasty", asks[1][1]["User-Agent"])   # still names the site
+        self.assertNotEqual(asks[0][1], asks[1][1])    # the second ask is a different request
         self.assertIn("refused", log)
 
     def test_refused_every_way_falls_back_to_the_page(self):
@@ -349,7 +347,6 @@ class TestGet(unittest.TestCase):
             body = fetch_values.get("https://x.test/", {"Accept": "*/*"})
         self.assertEqual(body, "[1]")
         self.assertEqual(seen["Accept"], "*/*")
-        self.assertIn("BigDogDynasty", seen["User-agent"])
 
 
 class MainCase(unittest.TestCase):

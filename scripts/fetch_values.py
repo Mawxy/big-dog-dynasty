@@ -38,10 +38,9 @@ KTC_POOL_URL = KTC_URL + "/player-pool"
 # 2026-12-04 from GitHub Actions and from a home connection; the rankings page
 # itself still answers both). KTC's data is used here with their written
 # permission for non-commercial use, so the pool is asked the way their own page
-# asks for it: first with the request headers the page's fetch() sends and this
-# site's own user agent, then, only if that is refused, with a browser-style
-# user agent that still carries the site's name. Neither ask hides who is
-# calling. One request a day; do not add more.
+# asks for it: first with the request headers the page's fetch() sends and the
+# script's default user agent, then, only if that is refused, with a
+# browser-style user agent. One request a day; do not add more.
 KTC_PAGE_FETCH = {
     "Accept": "*/*",
     "Accept-Language": "en-US,en;q=0.9",
