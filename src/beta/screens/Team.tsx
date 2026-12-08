@@ -385,12 +385,15 @@ export default function Team() {
     /** what a row sorts on within its band: the featured column */
     const sortVal = (r: RosterRow) =>
       (lensEff === "stats" ? r.st?.war : r.idx) ?? -1e9;
-    /* A PAST SEASON'S POSITION RANK IS WHAT HE BANKED: his place among every
+    /* UNDER STATS THE POSITION RANK IS WHAT HE BANKED: his place among every
        player at the position in that season's WAR, off the same summary file
-       the figures beside it come from. Today's index rank would describe a
-       different year. */
+       the figures beside it come from. That is a past season always (today's
+       index rank would describe a different year), and the live season too
+       (Max, 2026-12-08): the Stats lens used to print the rank of whichever
+       index the reader clicked last, a number no column on screen explained.
+       A man with no line that season carries no rank, only his position. */
     const seasonRank = new Map<string, number>();
-    if (past) {
+    if (lensEff === "stats") {
       const byPos = new Map<string, SummaryRow[]>();
       for (const r of sumQ.data ?? []) {
         const list = byPos.get(r[1]);
@@ -400,7 +403,7 @@ export default function Team() {
         list.sort((a, b) => b[6] - a[6]).forEach((r, i) => seasonRank.set(r[0], i + 1));
     }
     const posRankOf = (pid: string) =>
-      past ? seasonRank.get(pid) ?? null : idxFile?.[pid]?.pos_rank ?? null;
+      lensEff === "stats" ? seasonRank.get(pid) ?? null : idxFile?.[pid]?.pos_rank ?? null;
     // DVI's position, not the featured lens's — the two files agree, and
     // reading ONE of them is what stops the lineup re-seating itself when the
     // reader flips the lens. The seats are won on projected WAR; the lens
