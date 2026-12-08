@@ -1,12 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { HashRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import type { IndexModelsFile, LeagueEntry, Leagues, MatrixCurve, Meta, PlayersMin } from "./lib/types";
+import type { LeagueEntry, Leagues, MatrixCurve, Meta, PlayersMin } from "./lib/types";
 import { BUST_PARAM, j, jl, retry, setBust, setLeagueBase, setVersion } from "./lib/data";
 import { pageview } from "./lib/analytics";
-import { useJson } from "./lib/useJson";
 import { DEFAULT_CURVE, ModelContext, isCurve } from "./lib/model";
-import { CLASSIC_SEG, LeagueContext, classicToBeta, leagueSeg, legacyRegistry, resolveLeague, useLeague } from "./lib/context";
-import { useLeagueCaps } from "./lib/caps";
+import { CLASSIC_SEG, LeagueContext, classicToBeta, leagueSeg, resolveLeague, useLeague } from "./lib/context";
 import ErrorBoundary from "./components/ErrorBoundary";
 /**
  * ONE BOARD (Max, 2026-11-11). The beta shell answers the bare league address
@@ -103,8 +101,10 @@ export default function App() {
       // The registry comes FIRST and is global — it is what tells us where the
       // rest of this league's data lives. Everything after it is league-scoped
       // and goes through jl().
-      const reg = await retry(() => j<Leagues>("data/leagues.json"))
-        .catch(() => null as Leagues | null);
+      // A failure here is the boot error, under its own name: it used to be
+      // swallowed and the boot fell through to a flat pre-registry layout that
+      // no longer exists, so the reader was told meta.json had failed.
+      const reg = await retry(() => j<Leagues>("data/leagues.json"));
       // The URL's own first segment picks the league — by key, then by alias,
       // then the registry default. Resolving with no `want` at all is what made
       // /<league>/... decorative.
@@ -112,7 +112,7 @@ export default function App() {
       // Point jl() straight at the league layout. The probe request that used
       // to confirm the layout existed cost a serial round trip (and fetched
       // meta.json a second time, outside the cache).
-      if (reg) setLeagueBase(resolveLeague(reg, want).key);
+      setLeagueBase(resolveLeague(reg, want).key);
       // meta and players_min don't depend on each other — one round trip.
       // players_min is fetched before setVersion and so carries no ?v= — it
       // rides the same short max-age meta.json does, an accepted staleness.
@@ -121,10 +121,8 @@ export default function App() {
         retry(() => jl<PlayersMin>("players_min.json")),
       ]);
       setVersion(m.updated);
-      // data built before the registry existed: synthesize an entry from meta
-      const registry = reg ?? legacyRegistry(m);
-      setLeagues(registry);
-      setLeague(resolveLeague(registry, want));
+      setLeagues(reg);
+      setLeague(resolveLeague(reg, want));
       setPlayers(pl);
       setMeta(m);
     })().catch(e => setErr(String(e)));
@@ -202,14 +200,14 @@ export default function App() {
  * sessions — if the two ever disagree the URL wins, since the URL is the one
  * the sender chose deliberately.
  *
- * `available` is false for data built before index_models.json, which keeps the
- * control from offering six choices that all return the same file.
+ * It fetches NOTHING. The provider used to download index_models.json (~188 KB)
+ * on every route to report whether the file existed, and only the More screen
+ * read the answer; the screens that print an index fetch it themselves
+ * (lib/useIndices), and whether a league has indices at all is `caps.indices`.
  */
 function ModelProvider({ children }: { children: ReactNode }) {
   const loc = useLocation();
   const nav = useNavigate();
-  const caps = useLeagueCaps();
-  const mx = useJson<IndexModelsFile>(caps.indices ? "index_models.json" : null, "leagueDaily");
   const fromUrl = new URLSearchParams(loc.search).get("m");
   const stored = (() => {
     try { return window.localStorage.getItem("warboard.curve"); } catch { return null; }
@@ -224,8 +222,6 @@ function ModelProvider({ children }: { children: ReactNode }) {
     const s = q.toString();
     nav({ pathname: loc.pathname, search: s ? `?${s}` : "" }, { replace: true });
   }, [loc.pathname, loc.search, nav]);
-  const value = useMemo(() => ({
-    curve, setCurve, loading: mx.loading, available: !!mx.data,
-  }), [curve, setCurve, mx.loading, mx.data]);
+  const value = useMemo(() => ({ curve, setCurve }), [curve, setCurve]);
   return <ModelContext.Provider value={value}>{children}</ModelContext.Provider>;
 }

@@ -9,21 +9,19 @@ import type { Insights } from "../lib/types";
  * HEADLINE and opens into the text under it, the weekly recap's grammar:
  * kicker, headline, a "Read" line, and a tap opens the body in place.
  *
- * `headline` is written with the outlook (insights.json, one per team). An
- * outlook published before the field existed has none, and it draws open the
- * way it always did, so nothing is hidden behind a row with no headline on it.
+ * `headline` is written with the outlook (insights.json, one per team).
  */
 export default function OutlookPanel({ insight, season, generated }: {
   insight: Insights["teams"][string];
   season?: number;
   generated?: string;
 }) {
-  const [open, setOpen] = useState(!insight.headline);
+  const [open, setOpen] = useState(false);
   return (
     <div className={`verdict vfold${open ? " open" : ""}`}>
       <button type="button" className="vfold-head" aria-expanded={open} onClick={() => setOpen(o => !o)}>
         <span className="k">{season} outlook</span>
-        {insight.headline && <span className="hl">{insight.headline}</span>}
+        <span className="hl">{insight.headline}</span>
         <span className="meta">{insight.head} · written {generated}</span>
         <span className="more">{open ? "Close ▴" : "Read the outlook ▾"}</span>
       </button>

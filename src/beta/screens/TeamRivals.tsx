@@ -90,7 +90,7 @@ export default function TeamRivals({ fkey, fr, seasons, rosterSeason }: {
     for (const [k, f] of Object.entries(fr ?? {}))
       for (const s of f.seasons) {
         const m = out.get(s.season) ?? new Map<number, string>();
-        m.set(s.rid ?? Number(k), k);
+        m.set(s.rid, k);
         out.set(s.season, m);
       }
     return out;
@@ -106,7 +106,7 @@ export default function TeamRivals({ fkey, fr, seasons, rosterSeason }: {
       if (me == null) return;
       const m = files.m[i];
       if (m) {
-        const ps = m.playoff_start || 15;
+        const ps = m.playoff_start;
         for (const e of m.teams[String(me)] ?? []) {
           const [wk, pts, opp, oppPts] = e;
           if (wk >= ps || opp == null || oppPts == null) continue;
@@ -195,7 +195,7 @@ export default function TeamRivals({ fkey, fr, seasons, rosterSeason }: {
             const g = r.w + r.l + r.t;
             const p = (r.w + r.t / 2) / g;
             const cur = fr?.[r.fkey]?.seasons.find(x => x.season === rosterSeason);
-            const rid = cur ? cur.rid ?? Number(r.fkey) : null;
+            const rid = cur?.rid ?? null;
             const lastWon = r.last.w != null ? r.last.w : r.last.pf > r.last.pa;
             const lastTie = r.last.w == null && r.last.pf === r.last.pa;
             const cells = (

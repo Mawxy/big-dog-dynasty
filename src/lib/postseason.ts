@@ -1,5 +1,5 @@
 import type { BracketFile, Matchups } from "./types";
-import { indexKey, jl } from "./data";
+import { indexKey, jl, orAbsent } from "./data";
 import { emptyWL, wlSum, type WL } from "./records";
 
 /**
@@ -77,8 +77,9 @@ export function loadPostseason(seasons: string[]): Promise<PostSeasonIndex> {
 
   const pending = (async () => {
     const [brackets, mus] = await Promise.all([
-      Promise.all(seasons.map(s => jl<BracketFile>(`${s}/bracket.json`).catch(() => null))),
-      Promise.all(seasons.map(s => jl<Matchups>(`${s}/matchups.json`).catch(() => null))),
+      // the season in progress has no bracket yet — the one tolerated absence
+      Promise.all(seasons.map(s => orAbsent(jl<BracketFile>(`${s}/bracket.json`), null))),
+      Promise.all(seasons.map(s => jl<Matchups>(`${s}/matchups.json`))),
     ]);
 
     const byPlayer: PostSeasonIndex["byPlayer"] = {};

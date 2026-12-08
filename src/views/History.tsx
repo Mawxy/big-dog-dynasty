@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import type {
-  Drafts, Franchises, Matchups, Trade, TradesPayload, Weekly,
+  Drafts, Franchises, Matchups, Trade, TradesFile, Weekly,
 } from "../lib/types";
 import { jl } from "../lib/data";
 import { useJson } from "../lib/useJson";
@@ -10,7 +10,6 @@ import { pInfo } from "../lib/league";
 import { useLeague, useShellPath } from "../lib/context";
 import { useLeagueCaps } from "../lib/caps";
 import { settledSeasons } from "../lib/seasons";
-import { readTrades } from "../lib/trades";
 import { PlayerLink } from "../components/PlayerLink";
 import { RouteLink } from "../components/RouteLink";
 import DataTable, { type Col, type Grp } from "../components/DataTable";
@@ -93,7 +92,7 @@ type SeasonStory = {
 };
 
 export default function History() {
-  const { meta, players, league } = useLeague();
+  const { players, league } = useLeague();
   const nav = useNavigate();
   // BetaShell mounts this view, so its links cannot be classic by construction
   // (lib/context — the bug class useShellPath exists for). Franchise pages
@@ -101,7 +100,7 @@ export default function History() {
   // to /seasons/<year>/playoffs, and the Dashboard button to /league.
   const lp = useShellPath();
   const caps = useLeagueCaps();
-  const notes = LEAGUE_NOTES[league.key || BIG_DOG];
+  const notes = LEAGUE_NOTES[league.key];
   const [play, setPlay] = useState<Record<string, { m: Matchups; w: Weekly }> | null>(null);
 
   const frFile = useJson<Franchises>("franchises.json");
@@ -109,9 +108,9 @@ export default function History() {
   const err = frFile.error;
   // both are tolerated absences — the story just loses that column
   const drafts = useJson<Drafts>(caps.drafts ? "drafts.json" : null).data;
-  const tradesFile = useJson<TradesPayload>(caps.trades ? "trades.json" : null);
+  const tradesFile = useJson<TradesFile>(caps.trades ? "trades.json" : null);
   const trades = useMemo<Trade[] | null>(
-    () => (tradesFile.data ? readTrades(tradesFile.data).trades
+    () => (tradesFile.data ? tradesFile.data.trades
       : tradesFile.error || !caps.trades ? [] : null),
     [tradesFile.data, tradesFile.error, caps.trades]);
   /** trade counts are claims about a file: with none, "Trades 0" is unknown, not
@@ -212,9 +211,7 @@ export default function History() {
         const sn = f.seasons.find(s => s.season === season && s.rid === rid);
         if (sn) return { name: sn.name, manager: sn.manager };
       }
-      const f = fr[String(rid)];   // pre-rid data: the key IS the rid
-      const sn = f?.seasons.find(s => s.season === season) ?? f?.seasons[f.seasons.length - 1];
-      return { name: sn?.name ?? `Roster ${rid}`, manager: sn?.manager ?? "" };
+      return { name: `Roster ${rid}`, manager: "" };
     };
     return played.map((season, si) => {
       const prevSeason = si ? played[si - 1] : null;
@@ -226,7 +223,7 @@ export default function History() {
           ? f.seasons.find(s => s.season === prevSeason)?.finish ?? null : null;
         rows.push({
           // sn.rid joins matchups/drafts for the season; the entry key links
-          rid: sn.rid ?? +ridS, fkey: ridS, name: sn.name, manager: sn.manager,
+          rid: sn.rid, fkey: ridS, name: sn.name, manager: sn.manager,
           wins: sn.wins, losses: sn.losses, ties: sn.ties,
           ppg: sn.ppg, war: sn.war, finish: sn.finish, seed: sn.seed ?? null,
           prev: pv ?? null,
@@ -445,7 +442,6 @@ export default function History() {
 
       {stories.map((s, i) => {
         const climb = s.riser ? s.riser.prev! - s.riser.finish : 0;
-        const drop = s.faller ? s.faller.finish - s.faller.prev! : 0;
         return (
           <div key={s.season}>
             <div className="band" style={{ marginTop: i ? 26 : 8 }}>

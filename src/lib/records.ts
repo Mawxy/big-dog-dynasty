@@ -105,8 +105,7 @@ export function loadRecords(seasons: string[]): Promise<RecordIndex> {
   if (hit) return hit;
 
   const pending = (async () => {
-    const files = await Promise.all(seasons.map(s =>
-      jl<Matchups>(`${s}/matchups.json`).catch(() => null)));
+    const files = await Promise.all(seasons.map(s => jl<Matchups>(`${s}/matchups.json`)));
 
     const byPlayer: RecordIndex["byPlayer"] = {};
     const played: string[] = [];
@@ -114,7 +113,7 @@ export function loadRecords(seasons: string[]): Promise<RecordIndex> {
     seasons.forEach((season, i) => {
       const m = files[i];
       if (!m) return;
-      const ps = m.playoff_start || 15;
+      const ps = m.playoff_start;
       let any = false;
 
       for (const weeks of Object.values(m.teams)) {
@@ -129,8 +128,8 @@ export function loadRecords(seasons: string[]): Promise<RecordIndex> {
           const key = pts > oppPts ? "w" : pts < oppPts ? "l" : "t";
 
           // Sleeper writes "0" into a lineup slot nobody filled
-          const starters = (e[4] ?? []).filter(p => p && p !== "0");
-          const bench = (e[5] ?? []).filter(p => p && p !== "0");
+          const starters = e[4].filter(p => p && p !== "0");
+          const bench = e[5].filter(p => p && p !== "0");
 
           for (const pid of starters) {
             const bag = (byPlayer[pid] ??= {})[season]

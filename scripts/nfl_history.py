@@ -57,11 +57,12 @@ Requires: pip install nflreadpy   (Python port of nflreadr; no R needed)
 Run on GitHub Actions (war-history.yml) — nflverse downloads are blocked in
 some sandboxes.
 """
-import argparse, csv, json, random, statistics, sys
+import argparse, csv, datetime, json, random, statistics, sys
 from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from seasons import newest_finished_nfl_season
 from sleeper_war import (  # reuse the engine's pool logic
     build_week, slot_counts, FLEX_SLOTS, FLEX_ORDER,
 )
@@ -279,6 +280,31 @@ def synth_teams(points, positions, slots, seed):
 
 
 # ------------------------------------------------------------ data pull -----
+#: the first season nflverse has snap counts for — where the played rule
+#: changes (see pull_season, and war-history.yml's "use 2012 or earlier")
+SNAP_ERA = 2012
+
+
+def unavailable(season, what, err):
+    """A snap-count or weekly-roster table that would not load: an empty table
+    before SNAP_ERA, an error from it on.
+
+    Before 2012 the tables do not exist and the played rule is built to run
+    without them. From 2012 they decide who PLAYED — a snap, or an active
+    roster spot, is what admits a scoreless week — so a download that failed
+    there did not lose a detail: it silently re-ran the season under the
+    pre-2012 rule, and the WAR that came out was committed beside seasons
+    scored the other way with one log line to show for it. nfl_features.py
+    already refuses to write a season in that state; this is the same refusal."""
+    if season >= SNAP_ERA:
+        raise RuntimeError(
+            f"{what} for {season} failed to load ({err}). From {SNAP_ERA} they "
+            f"decide who played, so the season is not written without them — "
+            f"re-run when nflverse is reachable.") from err
+    print(f"  ! {what} unavailable for {season}: {err}")
+    return []
+
+
 def pull_season(season, players_pos, pfr_to_gsis, nfl):
     """Return (points, positions, played, status) per week for one season.
 
@@ -311,8 +337,7 @@ def pull_season(season, players_pos, pfr_to_gsis, nfl):
         snaps = nfl.load_snap_counts([season])
         snaps = snaps.filter(pl.col("game_type") == "REG").to_dicts()
     except Exception as e:                                  # noqa: BLE001
-        print(f"  ! snap counts unavailable for {season}: {e}")
-        snaps = []
+        snaps = unavailable(season, "snap counts", e)
     # weekly, not season-level: status changes week to week, and season-level
     # rosters would call an eight-week IR stint "active".
     try:
@@ -321,8 +346,7 @@ def pull_season(season, players_pos, pfr_to_gsis, nfl):
             rosters = rosters.filter(pl.col("game_type") == "REG")
         rosters = rosters.to_dicts()
     except Exception as e:                                  # noqa: BLE001
-        print(f"  ! weekly rosters unavailable for {season}: {e}")
-        rosters = []
+        rosters = unavailable(season, "weekly rosters", e)
 
     stat_by = {}          # (week, gsis) -> row
     for r in stats:
@@ -413,7 +437,10 @@ def pull_season(season, players_pos, pfr_to_gsis, nfl):
 def main():
     ap = argparse.ArgumentParser(description="nflverse -> sleeper_war-shaped dump")
     ap.add_argument("--start", type=int, default=1999)
-    ap.add_argument("--end", type=int, default=2025)
+    # the newest FINISHED season, by the calendar — a hardcoded year here made a
+    # hand run in 2027 stop one season short without saying so
+    ap.add_argument("--end", type=int,
+                    default=newest_finished_nfl_season(datetime.date.today()))
     ap.add_argument("--out", default="nfl_history_data")
     args = ap.parse_args()
 
@@ -476,7 +503,6 @@ def main():
               "name": "NFL history (synthetic, league-shaped)"}
     slots = slot_counts(league)
 
-    import nflreadpy  # noqa: F401  (already imported; keeps intent obvious)
     for season in range(args.start, args.end + 1):
         print(f"season {season}…")
         weeks = pull_season(season, players_pos, pfr_to_gsis, nfl)

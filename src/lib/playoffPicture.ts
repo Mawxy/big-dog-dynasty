@@ -36,7 +36,7 @@ function standingOrder(teams: Team[]): number[] {
  * that reading and gets `ok: false` rather than a wrong answer.
  */
 function gamesLeft(teams: Team[], mw: Matchups): { games: [number, number][]; done: number; ok: boolean } {
-  const ps = mw.playoff_start || 15;
+  const ps = mw.playoff_start;
   const idx = new Map(teams.map((t, i) => [t.roster_id, i]));
   const done = Math.min(...teams.map(t => t.wins + t.losses + t.ties));
   const ok = teams.length > 1 && Number.isFinite(done) && done <= ps - 1;
@@ -172,7 +172,7 @@ export function draftOrder(
 ): DraftOrder {
   const order = standingOrder(teams);
   const seedOf = new Map(order.map((i, k) => [teams[i].roster_id, k + 1]));
-  const maxPf = (t: Team) => t.ppts ?? null;
+  const maxPf = (t: Team) => t.ppts;
   // lowest max PF first; with no figure, points for; level, the worse standing
   const byMaxPf = (a: Team, b: Team) =>
     (maxPf(a) ?? a.fpts) - (maxPf(b) ?? b.fpts)

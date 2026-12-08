@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import type {
-  Absences, Matchups, Ownership, PlayerShard, RecentAsset, RecentTrades, Team,
+  Absences, Matchups, Ownership, PlayerShard, RecentTrades, Team,
   Values, Weekly, WeeklyRow,
 } from "../lib/types";
 import { jl } from "../lib/data";
@@ -210,7 +210,7 @@ export default function Player({ pid }: { pid: string }) {
    *  caption, and matchups.json for this season is already in the cache from
    *  the career build. */
   const regMw = useJson<Matchups>(shard?.usage ? `${last}/matchups.json` : null).data;
-  const regTo = (regMw?.playoff_start ?? REG_WEEKS + 1) - 1;
+  const regTo = regMw ? regMw.playoff_start - 1 : null;
   /** the open career row. Null means every row is collapsed — the week grid is
    *  a drawer now, so nothing is fetched until a season is actually opened. */
   const wkSeason = weekSeason && meta.seasons.includes(weekSeason) ? weekSeason : null;
@@ -309,7 +309,7 @@ export default function Player({ pid }: { pid: string }) {
   /** the projected position finish beside WAR PROJ — the same read it ranks */
   const finOf = (i: number): number | null =>
     (owRow(i) ? preRow?.posFin?.[curve]?.[0]
-      : mx ? mx.posFin?.[curve]?.[i] : proj?.posFin?.[i]) ?? null;
+      : mx ? mx.posFin[curve]?.[i] : proj?.posFin?.[i]) ?? null;
   /** WAR PACE for row i: the season being played only */
   const paceOf = (i: number): number | null =>
     owRow(i) && path[i] != null ? owY(path[i], i) : null;
@@ -447,7 +447,6 @@ export default function Player({ pid }: { pid: string }) {
 
   /** career honors: the rail row is the total, the ladder carries the seasons */
   const honorRows = playerHonors(honors, pid);
-  const honorBySeason = new Map(honorRows.map(r => [r.season, r.keys]));
   const honorCareer = honorTotals(honorRows);
 
   /** verdict prose — generated from the payload, never hand-written. Every
@@ -1126,7 +1125,7 @@ export default function Player({ pid }: { pid: string }) {
                   </TScroll>
                   <div className="tnote" style={{ padding: `12px ${gut}px 16px` }}>
                     {keys.map(k => `${USAGE_LABEL[k].short ?? USAGE_LABEL[k].label}: ${USAGE_LABEL[k].def}`).join(" · ")}
-                    {" "}Windows are the league's: regular season is weeks 1–{regTo}, playoffs the bracket weeks. G is NFL games
+                    {" "}Windows are the league's: regular season{regTo != null ? ` is weeks 1–${regTo}` : ""}, playoffs the bracket weeks. G is NFL games
                     with a stat line in the window, not league games; the career row is games-weighted.
                   </div>
                 </div>

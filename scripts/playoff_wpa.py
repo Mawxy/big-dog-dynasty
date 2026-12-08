@@ -114,7 +114,7 @@ import argparse, json, math, sys
 from itertools import combinations
 from pathlib import Path
 
-from ioutil import write_json
+from ioutil import read_json, read_json_optional, write_json
 from leaguepaths import DataDir
 # the production half of the win split needs the same positional replacement
 # baseline playoff_war.py uses — one implementation, in the regular-season engine
@@ -313,10 +313,6 @@ def shapley_wpa(mus, vars_, actuals, opp_actual):
     return out, wp(frozenset())
 
 
-def load(p):
-    return json.loads(Path(p).read_text(encoding="utf-8")) if Path(p).exists() else None
-
-
 def replacement_for_week(sdir_raw, wk, slots, scoring, nfl_players):
     """Positional replacement level for one playoff week.
 
@@ -329,7 +325,7 @@ def replacement_for_week(sdir_raw, wk, slots, scoring, nfl_players):
     if not wf.exists():
         return {}
     pts, pos = {}, {}
-    for team in load(wf) or []:
+    for team in read_json_optional(wf) or []:
         for pid, x in (team.get("players_points") or {}).items():
             po = player_pos(nfl_players, pid)
             if po and x:
@@ -339,7 +335,7 @@ def replacement_for_week(sdir_raw, wk, slots, scoring, nfl_players):
     pool_pts, pool_pos = dict(pts), dict(pos)
     af = sdir_raw / "allstats" / f"week_{wk:02d}.json"
     if af.exists():
-        for r in load(af) or []:
+        for r in read_json_optional(af) or []:
             pid = str(r.get("player_id") or "")
             if not pid or pid in pool_pts:
                 continue
@@ -356,8 +352,8 @@ def replacement_for_week(sdir_raw, wk, slots, scoring, nfl_players):
 def season_wpa(season, ld, raw_root):
     """Compute WPA for one season. Returns (wpa, wp_by_game) or None."""
     sdir = ld / season
-    bracket = load(sdir / "bracket.json")
-    weekly = load(sdir / "weekly.json")
+    bracket = read_json_optional(sdir / "bracket.json")
+    weekly = read_json_optional(sdir / "weekly.json")
     if not bracket or not weekly:
         return None
     # bracket.json is committed but the week lineups it needs are not, so a
@@ -365,12 +361,17 @@ def season_wpa(season, ld, raw_root):
     # allocated against games the bracket says were won.
     if not (raw_root / season / "matchups").exists():
         return None
-    players = load(ld / "players_min.json") or {}
+    # players_min.json is build_site_data's, written for every league; the raw
+    # season's league.json sits beside the matchups/ dir checked just above; and
+    # main() has already refused to run without the player map. Read as {} they
+    # filed every player under the default position and switched the production
+    # half of the split off, and the season was still written.
+    players = read_json(ld / "players_min.json")
     # for the production half of the win split
-    league = load(raw_root / season / "league.json") or {}
+    league = read_json(raw_root / season / "league.json")
     slots = slot_counts(league) if league.get("roster_positions") else {}
     scoring = league.get("scoring_settings") or {}
-    nfl_players = load(raw_root / "players.json") or {}
+    nfl_players = read_json(raw_root / "players.json")
 
     # --- each player's regular-season form -----------------------------------
     # weekly.json rows are [week, pts, paa, par, waa, war]; it holds the
@@ -411,7 +412,7 @@ def season_wpa(season, ld, raw_root):
         if g.get("p") and g["p"] > 1:
             continue
         wk = g["week"]
-        wf = load(raw_root / season / "matchups" / f"week_{wk:02d}.json") or []
+        wf = read_json_optional(raw_root / season / "matchups" / f"week_{wk:02d}.json") or []
         by_rid = {t.get("roster_id"): t for t in wf}
         t1, t2 = g.get("t1"), g.get("t2")
         if t1 is None or t2 is None or t1 not in by_rid or t2 not in by_rid:

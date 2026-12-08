@@ -1,4 +1,4 @@
-import { indexKey, jl } from "./data";
+import { indexKey, jl, orAbsent } from "./data";
 
 /**
  * REGULAR-SEASON WIN SHARE — `<season>/winshare.json`, built by
@@ -60,8 +60,9 @@ export function loadWinShare(seasons: string[]): Promise<WinShareIndex> {
   if (hit) return hit;
 
   const pending = (async () => {
+    // a season has no winshare.json until its first week is scored
     const files = await Promise.all(seasons.map(s =>
-      jl<WinShareFile>(`${s}/winshare.json`).catch(() => null)));
+      orAbsent(jl<WinShareFile>(`${s}/winshare.json`), null)));
 
     const byPlayer: WinShareIndex["byPlayer"] = {};
     const got: string[] = [];

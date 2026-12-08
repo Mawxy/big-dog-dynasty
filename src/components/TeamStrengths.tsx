@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import type { ProjectionsFile, Team } from "../lib/types";
+import type { MatrixFile, Team } from "../lib/types";
 import { useJson } from "../lib/useJson";
 import { useCvi, useDvi } from "../lib/useIndices";
 import { fmt, ord } from "../lib/stats";
@@ -66,10 +66,8 @@ function Grid({ rows, n, caption }: { rows: RankRow[]; n: number; caption: strin
  */
 export default function TeamStrengths({ rid }: { rid: number }) {
   const { meta } = useLeague();
-  const proj = useJson<ProjectionsFile>("projections.json").data;
-  // the roster season comes out of the projections file, so this path is null
-  // until that lands and the hook fetches it when it resolves
-  const teams = useJson<Team[]>(proj ? `${proj.meta.roster_season}/teams.json` : null).data;
+  const proj = useJson<MatrixFile>("projections_matrix.json").data;
+  const teams = useJson<Team[]>(`${meta.rosterSeason}/teams.json`).data;
   // model-aware: these follow the masthead's projection-model control
   const dvi = useDvi();
   const cvi = useCvi();

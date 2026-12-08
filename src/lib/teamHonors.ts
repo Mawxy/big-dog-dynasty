@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { BracketFile, Franchises } from "./types";
-import { indexKey, jl } from "./data";
-import { isSeasonSettled, ridOf } from "./seasons";
+import { indexKey, jl, orAbsent } from "./data";
+import { isSeasonSettled } from "./seasons";
 
 /**
  * Franchise honor marks — the four things a franchise season can earn (Max,
@@ -83,9 +83,9 @@ export function loadTeamHonors(seasons: string[]): Promise<TeamHonorIndex> {
 
   const pending = (async () => {
     const [fr, brackets] = await Promise.all([
-      jl<Franchises>("franchises.json").catch(() => ({} as Franchises)),
-      Promise.all(seasons.map(s =>
-        jl<BracketFile>(`${s}/bracket.json`).catch(() => null))),
+      jl<Franchises>("franchises.json"),
+      // the season in progress has no bracket yet — the one tolerated absence
+      Promise.all(seasons.map(s => orAbsent(jl<BracketFile>(`${s}/bracket.json`), null))),
     ]);
     const bracketOf = new Map(seasons.map((s, i) => [s, brackets[i]]));
 
@@ -107,7 +107,7 @@ export function loadTeamHonors(seasons: string[]): Promise<TeamHonorIndex> {
         if (ok === undefined) settled.set(s.season, ok = isSeasonSettled(fr, s.season));
         if (!ok) continue;
         (bySeason[s.season] ??= []).push({
-          key, rid: ridOf(key, s), fpts: s.fpts, seed: s.seed, finish: s.finish,
+          key, rid: s.rid, fpts: s.fpts, seed: s.seed, finish: s.finish,
         });
       }
     }

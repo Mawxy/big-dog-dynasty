@@ -56,11 +56,10 @@ are the only ones with anything to hand out, and a map of zeroes would double
 the file to say so.
 """
 import argparse
-import json
 import sys
 from pathlib import Path
 
-from ioutil import write_json
+from ioutil import read_json, read_json_optional, write_json
 from leaguepaths import DataDir
 # THE ALLOCATION IS THE POSTSEASON'S, IMPORTED. See the module note: these two
 # figures are added together on the Stats board, so they cannot be two
@@ -73,10 +72,6 @@ DATA = DataDir(ROOT / "data")
 
 # weekly.json row: [week, pts, paa, par, waa, war]
 WK, PTS, PAR = 0, 1, 3
-
-
-def load(p):
-    return json.loads(Path(p).read_text(encoding="utf-8")) if Path(p).exists() else None
 
 
 def positional_priors(weekly, pos_of, ps):
@@ -107,9 +102,9 @@ def positional_priors(weekly, pos_of, ps):
 def season_shares(season, ld):
     """Win share for one regular season. Returns (players, stats) or None."""
     sdir = ld / season
-    mu_file = load(sdir / "matchups.json")
-    weekly = load(sdir / "weekly.json")
-    summary = load(sdir / "summary.json")
+    mu_file = read_json_optional(sdir / "matchups.json")
+    weekly = read_json_optional(sdir / "weekly.json")
+    summary = read_json_optional(sdir / "summary.json")
     if not mu_file or not weekly:
         return None
     ps = mu_file.get("playoff_start") or 15
@@ -117,7 +112,7 @@ def season_shares(season, ld):
     # position per pid — summary.json first (it is this season's own answer),
     # players_min as the fallback for a body that never scored
     pos_of = {r[0]: r[1] for r in (summary or [])}
-    pmin = load(ld / "players_min.json") or {}
+    pmin = read_json(ld / "players_min.json")      # build_site_data, every league
     for pid, v in pmin.items():
         pos_of.setdefault(pid, v[1] if len(v) > 1 else None)
 
@@ -227,7 +222,7 @@ def main():
     if not seasons:
         sys.exit("no season has weekly.json + matchups.json — run build_site_data.py first")
 
-    pmin = load(ld / "players_min.json") or {}
+    pmin = read_json(ld / "players_min.json")
     print(f"regular-season win share · production blend {PRODUCTION_BLEND}")
     n = 0
     for s in seasons:

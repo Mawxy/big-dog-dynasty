@@ -29,7 +29,7 @@ page as an `ecrData` payload, so no disallowed endpoint is ever touched.
 import argparse, json, re, sys, time, urllib.request
 from pathlib import Path
 
-from ioutil import atomic_write
+from ioutil import atomic_write, read_json_optional
 from leaguepaths import DataDir
 from fetch_values import name_index, norm    # same name->sleeper-id matching
 
@@ -186,14 +186,14 @@ def main():
     out = {"fetched": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime()),
            "source": "FantasyPros ECR", "formats": {}, "players": {}}
     prev_fetched = None
-    if not args.probe and Path(args.out).exists():
-        try:                                   # keep formats fetched previously
-            old = json.loads(Path(args.out).read_text(encoding="utf-8"))
-            out["formats"] = old.get("formats", {})
-            out["players"] = old.get("players", {})
-            prev_fetched = old.get("fetched")
-        except ValueError:
-            pass
+    if not args.probe:
+        # keep formats fetched previously. Absent is a first run; a file that
+        # does not parse raises, because starting from {} here drops every
+        # format that then fails to fetch today.
+        old = read_json_optional(args.out, {})
+        out["formats"] = old.get("formats", {})
+        out["players"] = old.get("players", {})
+        prev_fetched = old.get("fetched")
 
     fresh = []                                 # formats that actually returned rows
     for n, key in enumerate(args.formats):

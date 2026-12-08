@@ -37,7 +37,6 @@ export type Stream = typeof STREAMS[number];
    points-first model was removed outright on 2026-10-07. */
 export const DEFAULT_CURVE: MatrixCurve = "blend_composite";
 
-export const curveOf = (m: Model, s: Stream) => `${m}_${s}` as MatrixCurve;
 export const splitCurve = (c: MatrixCurve) => {
   const [m, s] = c.split("_") as [Model, Stream];
   return { model: m, stream: s };
@@ -61,16 +60,10 @@ export const isCurve = (v: string | null | undefined): v is MatrixCurve =>
 export interface ModelCtx {
   curve: MatrixCurve;
   setCurve: (c: MatrixCurve) => void;
-  /** true while index_models.json is still loading, so a screen can hold its
-   *  figures rather than flashing the default curve's numbers and correcting */
-  loading: boolean;
-  /** false when the data predates index_models.json — the control hides rather
-   *  than offering six choices that all return the same file */
-  available: boolean;
 }
 
 export const ModelContext = createContext<ModelCtx>({
-  curve: DEFAULT_CURVE, setCurve: () => {}, loading: false, available: false,
+  curve: DEFAULT_CURVE, setCurve: () => {},
 });
 
 export const useModel = () => useContext(ModelContext);

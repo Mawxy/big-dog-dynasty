@@ -168,9 +168,14 @@ class LastCompleted(unittest.TestCase):
         self.assertEqual(league_seasons(self.d), [2022, 2023, 2024, 2025, 2026])
         self.assertEqual(last_completed_season(self.d), 2025)
 
-    def test_unreadable_json_is_not_a_completed_season(self):
+    def test_unreadable_json_is_an_error_not_an_unfinished_season(self):
+        """Until 2026-12-08 a bracket that did not parse read as "no bracket",
+        so a finished season quietly became an unfinished one and every caller
+        (project_war's seed season, the matrix, Bridge B) stepped back a year
+        without a word. Absent is still a real answer; damaged is not."""
         (self.d / "2026" / "bracket.json").write_text("{not json", encoding="utf-8")
-        self.assertEqual(last_completed_season(self.d), 2025)
+        with self.assertRaises(ValueError):
+            last_completed_season(self.d)
 
 
 class DraftGradingWindow(unittest.TestCase):

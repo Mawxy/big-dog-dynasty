@@ -113,11 +113,8 @@ export async function fetchLiveWeek(
    ======================================================================== */
 
 /**
- * One polled feed, with everything a screen needs to caption it.
- *
- * ADDITIVE. `useLiveScores` and `useNflScoreboard` still return exactly what
- * they returned before; this is what the `…Feed` forms hand back for a caller
- * that wants to show a staleness line or hide a "live" dot on a dead poll.
+ * One polled feed, with everything a screen needs to caption it — the read
+ * itself, plus what a staleness line or a "live" dot on a dead poll needs.
  */
 export interface LiveFeed<T> {
   /** the last GOOD read, or null before the first one */
@@ -318,14 +315,6 @@ export function useLiveWeekFeed(
   );
 }
 
-/** the live read for one week, or null — the original shape, unchanged */
-export function useLiveScores(
-  leagueId: string | null, week: number | null, on: boolean,
-  board?: Scoreboard | null,
-): LiveWeek | null {
-  return useLiveWeekFeed(leagueId, week, on, board).data;
-}
-
 /* ---- the NFL scoreboard ---------------------------------------------------
    To re-project a side mid-week the board has to know, per player, whether
    his game is still to come, under way (and how far along), or over. Sleeper
@@ -418,11 +407,4 @@ export function useNflBoardFeed(
     signal => fetchScoreboard(season as string, week as number, signal),
     board => pollDelay(board),
   );
-}
-
-/** the week's scoreboard, or null — the original shape, unchanged */
-export function useNflScoreboard(
-  season: string | null, week: number | null, on: boolean,
-): Scoreboard | null {
-  return useNflBoardFeed(season, week, on).data;
 }

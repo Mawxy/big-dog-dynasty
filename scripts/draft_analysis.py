@@ -20,9 +20,9 @@ Output: data/drafts.json  -> { roster_id: [pick records, newest draft first] }
 
 Usage: python scripts/draft_analysis.py
 """
-import json, sys
+import sys
 from pathlib import Path
-from ioutil import write_json
+from ioutil import read_json, read_json_optional, write_json
 from leaguepaths import DataDir
 
 
@@ -34,10 +34,6 @@ DATA = DataDir(ROOT / "data")
 RAW = ROOT / "sleeper_data"
 TOP_ALTS = 3          # how many "could have had" names to keep
 EXP_YEARS_FALLBACK = 3   # only used if pick_values.json omits years_published
-
-
-def load(p):
-    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
 
 
 def last_finished(data_dir, seasons, latest):
@@ -56,7 +52,7 @@ def main():
         # without it would overwrite committed drafts.json with an empty one
         sys.exit(f"{RAW} not found — run sleeper_pull.py first; "
                  "refusing to rebuild data/drafts.json")
-    meta = load(DATA / "meta.json")
+    meta = read_json(DATA / "meta.json")
     seasons = [int(s) for s in meta["seasons"]]
     latest = int(meta.get("latest") or max(seasons))
 
@@ -64,13 +60,15 @@ def main():
     war = {}                      # pid -> {season: war}
     roster = {}                   # season -> {roster_id: set(pids)}
     for s in seasons:
-        for row in (load(DATA / str(s) / "summary.json") or []):
+        # build_site_data writes both for every season in meta.json, the step
+        # before this one — a missing file is a broken build, not an empty season
+        for row in read_json(DATA / str(s) / "summary.json"):
             war.setdefault(row[0], {})[s] = float(row[6])
         roster[s] = {t["roster_id"]: set(t["players"] or [])
-                     for t in (load(DATA / str(s) / "teams.json") or [])}
+                     for t in read_json(DATA / str(s) / "teams.json")}
 
     # expected WAR by slot, e.g. "1.05" -> {"1": .., "2": .., "3": ..}
-    pvj = load(DATA / "pick_values.json") or {}
+    pvj = read_json(DATA / "pick_values.json")     # pick_value.py, the step before
     pv = {b["bucket"]: b.get("raw", {}) for b in pvj.get("picks", [])}
     # How deep the comparison can go is whatever Bridge A actually publishes.
     # pick_value.py unlocks a year once every slot has enough observations, so
@@ -83,11 +81,11 @@ def main():
 
     # roster -> draft slot, and what was selected at each (round, slot);
     # lets us list picks a franchise originally owned but traded away.
-    slot_of, sel_at = build_slot_maps(seasons, RAW, load=load)
+    slot_of, sel_at = build_slot_maps(seasons, RAW)
 
     out = {}
     for s in seasons:
-        drafts = load(RAW / str(s) / "drafts.json") or []
+        drafts = read_json_optional(RAW / str(s) / "drafts.json") or []
         if not drafts:
             continue
         # Every Big Dog season has had exactly one draft, which is why reading
@@ -100,7 +98,7 @@ def main():
                   f"from {', '.join(str(d.get('draft_id')) for d in drafts[1:])} "
                   "are NOT analyzed.", file=sys.stderr)
         did = drafts[0].get("draft_id")
-        picks = load(RAW / str(s) / f"draft_{did}_picks.json") or []
+        picks = read_json_optional(RAW / str(s) / f"draft_{did}_picks.json") or []
         if not picks:
             continue
         elapsed = [y for y in seasons if s <= y <= latest]      # seasons since drafted
@@ -189,7 +187,7 @@ def main():
 
     for rid in out:                                  # newest draft first
         out[rid].sort(key=lambda r: (r["season"], r["pick_no"]), reverse=True)
-    if not out and load(DATA / "drafts.json"):
+    if not out and read_json_optional(DATA / "drafts.json"):
         sys.exit(f"built 0 picks but {DATA / 'drafts.json'} is non-empty — "
                  "draft dumps missing? refusing to overwrite")
     write_json(DATA / "drafts.json", out, separators=(",", ":"))

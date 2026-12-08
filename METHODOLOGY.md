@@ -1066,3 +1066,31 @@ nothing. Run `python scripts/sleeper_pull.py <league_id> --players` first, or
 point `--raw` at an existing dump. `week_odds.py --probe` is the exception: it
 prices played weeks straight out of committed `data/`, so it works anywhere
 (only the projected-lineup half needs `league.json` from a dump).
+
+## Trade volume (Insights, Trade tab)
+
+A one-time scrape, not a pipeline step. `scripts/trade_volume_scrape.py` takes a
+fixed sample of the leagues in `data/crawl_leagues.json`, follows each one back
+through `previous_league_id` to its founding season, and counts completed trades
+per league-season (`type == "trade"`, `status == "complete"`, one per
+transaction id). It writes `data/trade_volume.json`, which is committed by hand
+and is the only thing the tab reads from the scrape.
+
+- **League-season.** One Sleeper league id, from one renewal to the next. It
+  holds that offseason as well as the games.
+- **League year.** Counted from a league's first dynasty season, and published
+  only for a league whose chain reaches a founding season.
+- **Vs season.** A league-season's trades over that season's median, then the
+  median of those ratios by league year, so a busy calendar year does not read
+  as an age effect.
+- **Through week 12.** Trades filed under legs 1 to 12, the same cut for every
+  year, so an open season compares. Sleeper files everything before kickoff
+  under leg 1; the offseason share uses the trade's date against September 1.
+- **Class.** Leagues founded the same year as this one. A (class, season) cell
+  with fewer than 20 leagues is not published.
+- **Percentile.** This league's count ranked in that season's histogram: the
+  share of leagues below it plus half the ties. The league's own counts come
+  from its `trades.json`, and for the open season they stop at the scrape's
+  timestamp, because the field's do.
+- **What it cannot see.** Every sampled league is alive today. Leagues that
+  folded earlier are missing, which flatters older seasons.

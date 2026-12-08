@@ -42,6 +42,9 @@ OUTPUT (scratch/trade_volume/, gitignored)
   leagues_wide.csv     one row per league, trades in y1..y8+ across
                        (chain_year, so y1 is the founding season)
   summary.md           the by-year and by-season tables
+  and data/trade_volume.json, the small file the site's Insights > Trade tab
+  reads (--site-out; pass an empty string to skip it). It is committed by hand,
+  like the run itself: no workflow stages it.
 
   python scripts/trade_volume_scrape.py --sample 3000
   python scripts/trade_volume_scrape.py --report-only
@@ -441,8 +444,148 @@ def report(args, seasons, missing):
                f"- {len(rows) - len(dyn):,} non-dynasty seasons (redraft or keeper years "
                "earlier in a chain).", ""])
     atomic_write(out / "summary.md", "\n".join(md))
+    if args.site_out and done:
+        reg = ROOT / args.leagues
+        n_listed = len(json.loads(reg.read_text(encoding="utf-8")).get("leagues", [])) if reg.exists() else 0
+        site_file(args, seasons, rows, current, n_listed, min(args.sample or n_listed, n_listed))
     print(f"[trade-volume] wrote {out / 'summary.md'}, league_seasons.csv ({len(rows)} rows), "
           f"leagues_wide.csv ({len(leaves)} rows)", file=sys.stderr, flush=True)
+
+
+# -------------------------------------------------------------- site file ---
+SITE_CAP = 120            # histogram cap: the last bin is "120 or more"
+SITE_MIN_CELL = 20        # a (founding class, season) cell thinner than this is not published
+
+
+def _hist(vals):
+    h = [0] * (SITE_CAP + 1)
+    for v in vals:
+        h[min(v, SITE_CAP)] += 1
+    return h
+
+
+def _box(vals):
+    v = sorted(vals)
+    return {"n": len(v), "mean": round(statistics.fmean(v), 3), "median": statistics.median(v),
+            "p25": pct(v, .25), "p75": pct(v, .75)}
+
+
+def _ranks(v):
+    order = sorted(range(len(v)), key=lambda i: v[i])
+    rk, i = [0.0] * len(v), 0
+    while i < len(order):
+        j = i
+        while j + 1 < len(order) and v[order[j + 1]] == v[order[i]]:
+            j += 1
+        for k in range(i, j + 1):
+            rk[order[k]] = (i + j) / 2
+        i = j + 1
+    return rk
+
+
+def _corr(a, b):
+    ma, mb = statistics.fmean(a), statistics.fmean(b)
+    den = (sum((x - ma) ** 2 for x in a) * sum((y - mb) ** 2 for y in b)) ** .5
+    return sum((x - ma) * (y - mb) for x, y in zip(a, b)) / den if den else 0.0
+
+
+def site_file(args, seasons, rows, current, listed, picked):
+    """data/trade_volume.json — what Insights > Trade draws. Everything the
+    page states is a number in this file, so re-running the scrape and
+    --report-only is the whole update. The home league's own counts are NOT in
+    here: the page reads them from that league's trades.json and ranks them
+    against these histograms, up to `asof_ms` for the open season."""
+    dyn = [r for r in rows if r["type"] == 2]
+    done = [r for r in dyn if r["status"] == "complete"]
+    # the open season: only leagues actually playing it
+    live = [r for r in dyn if r["season"] == current and r["status"] in ("in_season", "post_season")]
+    pool = done + live
+    state = ROOT / args.state / "seasons.json"
+    out = {"meta": {
+        "generated": datetime.date.today().isoformat(),
+        "asof_ms": int(state.stat().st_mtime * 1000) if state.exists() else 0,
+        "listed": listed, "sample": picked,
+        "leagues": sum(1 for r in rows if r["season"] == current),
+        "league_seasons": len(rows), "trades": sum(r["trades"] for r in rows),
+        "open_season": current if live else None, "cap": SITE_CAP}}
+    t = sorted(r["trades"] for r in done)
+    top = max(done, key=lambda r: r["trades"])
+    out["overall"] = dict(_box(t), per_team=round(statistics.fmean(
+        r["trades"] / r["teams"] for r in done if r.get("teams")), 3),
+        off_share=round(sum(r["off"] for r in done) / max(1, sum(t)), 4),
+        zero=sum(1 for x in t if x == 0), ge50=sum(1 for x in t if x >= 50),
+        ge100=sum(1 for x in t if x >= 100), max=top["trades"], max_season=top["season"])
+
+    out["seasons"] = []
+    for y in sorted({r["season"] for r in pool}):
+        v = [r for r in pool if r["season"] == y]
+        tv = [r["trades"] for r in v]
+        out["seasons"].append(dict(
+            _box(tv), season=y, open=any(r["status"] != "complete" for r in v),
+            u10=round(sum(1 for x in tv if x < 10) / len(tv), 4),
+            ge50=round(sum(1 for x in tv if x >= 50) / len(tv), 4), hist=_hist(tv),
+            # the same cut-off for every year, so an open season compares
+            t12_median=statistics.median(sum(r["legs"][:12]) for r in v),
+            leg1_mean=round(statistics.fmean(r["legs"][0] for r in v), 2),
+            ins_mean=round(statistics.fmean(sum(r["legs"][1:12]) for r in v), 2)))
+
+    # age, with the calendar taken out: each season divided by its own median
+    smed = {y: statistics.median(r["trades"] for r in done if r["season"] == y)
+            for y in {r["season"] for r in done}}
+    ages = defaultdict(lambda: ([], []))
+    for r in done:
+        if r["rooted"] and r["dyn"]:
+            raw, idx = ages[min(r["dyn"], 7)]
+            raw.append(r["trades"])
+            if smed[r["season"]]:
+                idx.append(r["trades"] / smed[r["season"]])
+    out["ages"] = [{"year": k, "n": len(raw), "median": statistics.median(raw),
+                    "index": round(statistics.median(idx), 3)}
+                   for k, (raw, idx) in sorted(ages.items())]
+
+    cells = defaultdict(list)
+    for r in pool:
+        if r["rooted"] and r["dyn"]:
+            cells[(r["season"] - r["dyn"] + 1, r["season"], r["dyn"])].append(r["trades"])
+    out["cells"] = [dict(_box(v), founded=f, season=y, year=k, hist=_hist(v))
+                    for (f, y, k), v in sorted(cells.items()) if len(v) >= SITE_MIN_CELL]
+
+    n = len(done)
+    out["timing"] = {"n": n, "off": round(sum(r["off"] for r in done) / n, 3),
+                     "legs": [round(sum(r["legs"][i] for r in done) / n, 3) for i in range(LEGS)]}
+
+    # does last year's volume predict this year's? quartiles are within season
+    byid = {r["lid"]: r for r in rows}
+    qv = {y: sorted(r["trades"] for r in done if r["season"] == y) for y in smed}
+
+    def quart(r):
+        v = qv[r["season"]]
+        below = sum(1 for a in v if a < r["trades"]) + .5 * sum(1 for a in v if a == r["trades"])
+        return min(3, int(4 * below / len(v)))
+    pairs = [(byid[r["prev"]], r) for r in done
+             if r["prev"] in byid and byid[r["prev"]]["status"] == "complete"
+             and byid[r["prev"]]["type"] == 2]
+    T = [[0] * 4 for _ in range(4)]
+    for a, b in pairs:
+        T[quart(a)][quart(b)] += 1
+    share = lambda i, j: round(T[i][j] / max(1, sum(T[i])), 4)
+    out["persist"] = {"n": len(pairs),
+                      "spearman": round(_corr(_ranks([a["trades"] for a, _ in pairs]),
+                                              _ranks([b["trades"] for _, b in pairs])), 3) if pairs else None,
+                      "top_stay": share(3, 3), "bottom_stay": share(0, 0), "top_to_bottom": share(3, 0)}
+
+    d = sorted(t, reverse=True)
+    tot = max(1, sum(d))
+    out["conc"] = {"top10": round(sum(d[:len(d) // 10]) / tot, 4),
+                   "top25": round(sum(d[:len(d) // 4]) / tot, 4),
+                   "bottom50": round(sum(d[len(d) // 2:]) / tot, 4)}
+    fc = defaultdict(int)
+    for r in rows:
+        if r["season"] == current and r["type"] == 2 and r["rooted"] and r["dyn"]:
+            fc[current - r["dyn"] + 1] += 1
+    out["founded"] = sorted(fc.items())
+    write_json(ROOT / args.site_out, out, separators=(",", ":"))
+    print(f"[trade-volume] wrote {ROOT / args.site_out}", file=sys.stderr, flush=True)
 
 
 def main():
@@ -457,6 +600,8 @@ def main():
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--max-minutes", type=float, default=0, help="self-stop budget (0 = none)")
     ap.add_argument("--log-every", type=float, default=15.0)
+    ap.add_argument("--site-out", default="data/trade_volume.json",
+                    help="the file Insights > Trade reads ('' = do not write it)")
     ap.add_argument("--report-only", action="store_true",
                     help="rebuild the report from saved state, no API calls")
     args = ap.parse_args()

@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import type {
-  DraftPick, Drafts, Franchise, FranchiseSeason, FranchiseTx, Franchises, Insights, PlayersMin, ProjectionsFile, SleeperProjFile, SummaryRow, Team, Trade, TradesPayload,
+  DraftPick, Drafts, Franchise, FranchiseSeason, FranchiseTx, Franchises, Insights, MatrixFile, PlayersMin, SleeperProjFile, SummaryRow, Team, Trade, TradesFile,
 } from "../lib/types";
 import { useJson } from "../lib/useJson";
 import { useCvi, useDvi, useProjWar1 } from "../lib/useIndices";
@@ -9,7 +9,7 @@ import { fmt, fmtWar, sgnWar, clsOf, ord } from "../lib/stats";
 import { lineupOf, optimalLineup, pInfo, POS_COLOR, pricedLineup, rosterSeasonOf, SLOT_LABEL } from "../lib/league";
 import { useLeague, useShellPath } from "../lib/context";
 import { useLeagueCaps } from "../lib/caps";
-import { readTrades, tradeWhen, txKind, txTag } from "../lib/trades";
+import { tradeWhen, txKind, txTag } from "../lib/trades";
 import { useMobile } from "../lib/useWidth";
 import DataTable, { type Col, type Grp } from "./DataTable";
 import PosBadge from "./PosBadge";
@@ -269,9 +269,9 @@ export default function FranchisePage({ fkey, players, tab }:
   // projections it is written from)
   const insights = useJson<Insights>(caps.projections ? "insights.json" : null).data;
   const drafts = useJson<Drafts>(caps.drafts ? "drafts.json" : null).data;
-  const tradesFile = useJson<TradesPayload>(caps.trades ? "trades.json" : null);
+  const tradesFile = useJson<TradesFile>(caps.trades ? "trades.json" : null);
   const teamsFile = useJson<Team[]>(`${viewSeason}/teams.json`);
-  const projFile = useJson<ProjectionsFile>(caps.projections ? "projections.json" : null);
+  const projFile = useJson<MatrixFile>(caps.projections ? "projections_matrix.json" : null);
   const sprojFile = useJson<SleeperProjFile>(caps.projections ? "proj_sleeper.json" : null);
   // the daily pair, and the scope has to match what the rest of the site uses
   // for the same file or the cache downloads it twice (useJson.ts)
@@ -294,13 +294,11 @@ export default function FranchisePage({ fkey, players, tab }:
     projected ? null : `${viewSeason}/summary.json`);
 
   /** The roster slot this franchise held in `season` — the join key for every
-   *  per-season file. Constant for dynasty (franchise = slot, and the numeric
-   *  key itself is the fallback for data built before seasons carried `rid`);
-   *  varies by season for redraft (franchise = owner). */
+   *  per-season file. Constant for dynasty (franchise = slot); varies by
+   *  season for redraft (franchise = owner). Null for a season it sat out. */
   const ridOf = useCallback((season: string): number | null =>
-    fr?.seasons.find(sn => sn.season === season)?.rid
-    ?? (/^\d{1,3}$/.test(resolvedKey) ? Number(resolvedKey) : null),
-    [fr, resolvedKey]);
+    fr?.seasons.find(sn => sn.season === season)?.rid ?? null,
+    [fr]);
   /** the slot in the season being VIEWED (drives roster/summary joins) */
   const rid = ridOf(viewSeason);
   /** the slot held right now (drives strengths + insight) */
@@ -308,18 +306,14 @@ export default function FranchisePage({ fkey, players, tab }:
 
   const picks = useMemo<DraftPick[]>(() => {
     if (!drafts) return [];
-    // owner-keyed data: gather (season, rid) pairs; rid-keyed or pre-rid
-    // data: the key IS the rid bucket
-    if (fr?.seasons?.some(sn => sn.rid != null)) {
-      const out: DraftPick[] = [];
-      for (const sn of fr.seasons)
-        if (sn.rid != null)
-          for (const pk of drafts[String(sn.rid)] ?? [])
-            if (pk.season === sn.season) out.push(pk);
-      return out;
-    }
-    return drafts[resolvedKey] ?? [];
-  }, [drafts, fr, resolvedKey]);
+    // drafts.json is keyed by roster slot, and the slot is the season row's
+    // own: gather the (season, rid) pairs this franchise held
+    const out: DraftPick[] = [];
+    for (const sn of fr?.seasons ?? [])
+      for (const pk of drafts[String(sn.rid)] ?? [])
+        if (pk.season === sn.season) out.push(pk);
+    return out;
+  }, [drafts, fr]);
   const draftSeasons = useMemo(() => {
     if (!drafts) return [];
     const all = new Set<string>();
@@ -334,7 +328,7 @@ export default function FranchisePage({ fkey, players, tab }:
     if (!tradesFile.data) return null;
     // per-trade join: the slot this franchise held in the TRADE's season —
     // a redraft owner's rid can differ year to year
-    return readTrades(tradesFile.data).trades.filter(
+    return tradesFile.data.trades.filter(
       t => t.sides.some(s => s.rid === ridOf(t.season)));
   }, [tradesFile.data, tradesFile.error, caps.trades, ridOf]);
 
@@ -350,12 +344,12 @@ export default function FranchisePage({ fkey, players, tab }:
   }, [projected, summaryFile.data, summaryFile.error]);
 
   /** year-one projected WAR under the picked curve, joined to the age off
-   *  projections.json. `useProjWar1`, not `composite[0]`: that field is the
+   *  the matrix row. `useProjWar1`, not `scalar_composite[0]`: that field is the
    *  SCALAR composite and nothing else, so the roster's WAR column sat still
    *  while the DVI and CVI columns on the same rows repriced under the
    *  masthead's model control. */
   const war1 = useProjWar1();
-  const proj = useMemo<Map<string, { war: number; age: number }> | null>(() => {
+  const proj = useMemo<Map<string, { war: number; age: number | null }> | null>(() => {
     if (projFile.error) return new Map();
     if (!projFile.data) return null;
     return new Map(projFile.data.players.map(
@@ -390,7 +384,7 @@ export default function FranchisePage({ fkey, players, tab }:
       const [nm, pos, nfl] = pInfo(players, pid);
       const pj = proj?.get(pid);
       const act = actual?.get(pid);
-      // projections.json ages to the roster season, so a past roster walks the
+      // the projection ages to the roster season, so a past roster walks the
       // age BACK to the season being viewed rather than printing today's
       const back = Number(rosterSeason) - Number(viewSeason);
       const war = actual ? act?.war : pj?.war;

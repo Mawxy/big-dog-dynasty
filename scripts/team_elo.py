@@ -46,11 +46,10 @@ the rating AFTER that week, the change, the all-play wins (ties as 0.5) and the
 all-play wins the ratings expected.
 """
 import argparse
-import json
 import sys
 from pathlib import Path
 
-from ioutil import write_json
+from ioutil import read_json, read_json_optional, write_json
 from leaguepaths import DataDir
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -96,16 +95,14 @@ def run(seasons):
     return ratings, hist
 
 
-def load(p):
-    return json.loads(Path(p).read_text(encoding="utf-8")) if Path(p).exists() else None
-
-
 def season_weeks(sdir):
     """{week: {fkey: points}} for one season's scored regular-season weeks."""
-    mu = load(sdir / "matchups.json")
+    mu = read_json_optional(sdir / "matchups.json")
     if not mu:
         return None
-    teams = load(sdir / "teams.json") or []
+    # written beside matchups.json by the same build; read as [] it keyed every
+    # roster by its bare roster_id and split one franchise's rating in two
+    teams = read_json(sdir / "teams.json")
     fkey = {str(t["roster_id"]): str(t.get("fkey") or t["roster_id"]) for t in teams}
     ps = mu.get("playoff_start") or 15
     weeks = {}
@@ -135,7 +132,7 @@ def main():
     ratings, hist = run(data)
     names = {}
     for s in seasons:
-        for t in load(ld / s / "teams.json") or []:
+        for t in read_json(ld / s / "teams.json"):
             names[str(t.get("fkey") or t["roster_id"])] = t.get("manager") or t.get("team")
     order = sorted(ratings, key=lambda f: -ratings[f])
     last_season, last_weeks = data[-1]

@@ -88,7 +88,7 @@ export function spanLine(rows: WeeklyRow[] | undefined, sp: WeekSpan) {
 export function spanRecords(
   mw: Matchups, sp: WeekSpan,
 ): Map<string, { start: WL; roster: WL }> {
-  const ps = mw.playoff_start || 15;
+  const ps = mw.playoff_start;
   const out = new Map<string, { start: WL; roster: WL }>();
   const bag = (pid: string) => {
     let b = out.get(pid);
@@ -100,8 +100,8 @@ export function spanRecords(
       const [wk, pts, , oppPts] = e;
       if (wk >= ps || !inSpan(sp, wk) || oppPts == null) continue;
       const key = pts > oppPts ? "w" : pts < oppPts ? "l" : "t";
-      const starters = (e[4] ?? []).filter(p => p && p !== "0");
-      const bench = (e[5] ?? []).filter(p => p && p !== "0");
+      const starters = e[4].filter(p => p && p !== "0");
+      const bench = e[5].filter(p => p && p !== "0");
       for (const pid of starters) {
         const b = bag(pid);
         b.start[key]++; b.roster[key]++;

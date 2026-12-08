@@ -51,9 +51,9 @@ shape of the published block for the front end. The pipeline publishes the two
 FACTS (the block, and each player's `banked`) and the site does the arithmetic,
 so the same formula exists in two languages on purpose; if one moves, both must.
 """
-import json
 from pathlib import Path
 
+from ioutil import read_json_optional
 from seasons import season_complete
 
 #: Sleeper's default when a league never set one. build_site_data.py,
@@ -69,12 +69,9 @@ def load_matchups(data_dir, season):
 
     A season directory with no matchups file is a season nobody has played —
     which answers "how many weeks are in the books" with zero rather than with
-    an exception."""
-    try:
-        return json.loads((Path(data_dir) / str(season) / "matchups.json")
-                          .read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
+    an exception. A file that is there and does not parse is a different thing
+    and raises: read as {} it reported an in-progress season as unplayed."""
+    return read_json_optional(Path(data_dir) / str(season) / "matchups.json", {})
 
 
 def reg_weeks(mw):

@@ -1,12 +1,12 @@
 import { useMemo, type ReactNode } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import type { Franchises, Ownership, Team, Trade, TradeSide, TradesPayload } from "../../lib/types";
+import type { Franchises, Ownership, Team, Trade, TradeSide, TradesFile } from "../../lib/types";
 import { useJson } from "../../lib/useJson";
 import { useLeagueCaps } from "../../lib/caps";
 import { useLeague } from "../../lib/context";
 import { pInfo, POS_COLOR, rosterSeasonOf } from "../../lib/league";
 import { ROUND_ORD } from "../../lib/rosterModel";
-import { readTrades, tradeWhen } from "../../lib/trades";
+import { tradeWhen } from "../../lib/trades";
 import { buildLineage, tradeId, type End, type Lineage, type Step } from "../../lib/tradeLineage";
 import { Band, DataError, PosSpine, useBetaPath } from "../ui";
 import { GRID_NOTE, TradeGrid, useGridCtx, useWho } from "./tradeGrid";
@@ -39,7 +39,7 @@ export default function TradeDetail() {
   const betaPath = useBetaPath();
   const { league, players } = useLeague();
   const caps = useLeagueCaps();
-  const file = useJson<TradesPayload>(caps.trades ? "trades.json" : null);
+  const file = useJson<TradesFile>(caps.trades ? "trades.json" : null);
   const own = useJson<Ownership>(caps.trades ? "ownership.json" : null);
   const teams = useJson<Team[]>(`${rosterSeasonOf(league)}/teams.json`).data;
   const fr = useJson<Franchises>("franchises.json").data;
@@ -51,7 +51,7 @@ export default function TradeDetail() {
     const rostered = new Map<string, number>();
     for (const t of teams)
       for (const p of [...t.players, ...(t.taxi ?? []), ...(t.reserve ?? [])]) rostered.set(p, t.roster_id);
-    return buildLineage(readTrades(file.data).trades, own.data, rostered);
+    return buildLineage(file.data.trades, own.data, rostered);
   }, [file.data, own.data, teams]);
 
   /* NAMES. Managers are the constant across renames, so they lead; the

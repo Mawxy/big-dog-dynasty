@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import type {
   BracketFile, Drafts, EloFile, Franchises, MatrixFile, Matchups, PlayersMin,
   SleeperProjFile, SummaryRow, Team, Values, WeekOdds, Weekly,
@@ -11,7 +11,7 @@ import {
   POS_CHIPS, POS_COLOR, SLOT_LABEL, latestSeasonOf, lineupOf, optimalLineup, pInfo, rosterSeasonOf,
 } from "../../lib/league";
 import { useLeagueCaps } from "../../lib/caps";
-import { isSeasonSettled, ridOf, seasonRowOf, settledSeasons } from "../../lib/seasons";
+import { isSeasonSettled, seasonRowOf, settledSeasons } from "../../lib/seasons";
 import { playedWeeks as playedRegWeeks, projectedRecord } from "../../lib/projRecord";
 import { basisLabel, eliminatedFromPlayoffs } from "../../lib/playoffPicture";
 import { useDraftOrder } from "../../lib/useDraftOrder";
@@ -116,16 +116,13 @@ export function useFranchiseIndex(rosterSeason: string) {
   const betaPath = useBetaPath();
   return useMemo(() => {
     /** season -> roster slot -> franchise key. The same join
-     *  screens/TeamRivals.tsx builds; `ridOf` is the season row's own `rid`,
-     *  falling back to the key only for site data built before `rid` was
-     *  written — which is dynasty data by definition. */
+     *  screens/TeamRivals.tsx builds, off each season row's own `rid`. */
     const bySeason = new Map<string, Map<number, string>>();
     /** franchise key -> the slot it holds in the ROSTER season */
     const now = new Map<string, number>();
     for (const [key, f] of Object.entries(fr ?? {})) {
       for (const s of f.seasons) {
-        const rid = ridOf(key, s);
-        if (!Number.isFinite(rid)) continue;
+        const rid = s.rid;
         let m = bySeason.get(s.season);
         if (!m) { m = new Map(); bySeason.set(s.season, m); }
         m.set(rid, key);
@@ -388,7 +385,7 @@ function WeekBands({ rosterSeason, standings }: {
   const weekOpts = useMemo(() => {
     const mw = mwQ.data;
     if (!mw) return [] as number[];
-    const ps = mw.playoff_start || 15;
+    const ps = mw.playoff_start;
     const s = new Set<number>(playedWeeks(mw));
     for (const w of Object.keys(mw.schedule ?? {}).map(Number)) if (w < ps) s.add(w);
     return [...s].sort((x, y) => x - y);
@@ -396,7 +393,7 @@ function WeekBands({ rosterSeason, standings }: {
   const defaultWk = useMemo(() => {
     const mw = mwQ.data;
     if (!mw) return null;
-    const ps = mw.playoff_start || 15;
+    const ps = mw.playoff_start;
     // the week in progress, else the first week anyone is scheduled for
     const scheduled = Object.keys(mw.schedule ?? {}).map(Number).filter(w => w < ps).sort((a, b) => a - b);
     return phase.week ?? scheduled[0] ?? null;
@@ -1275,7 +1272,7 @@ function Standings({ rosterSeason }: { rosterSeason: string }) {
   const elo = useJson<EloFile>("elo.json").data;
   const ratingBy = useMemo(() => {
     if (!mwQ || !teamsQ) return null;
-    const ps = mwQ.playoff_start || 15;
+    const ps = mwQ.playoff_start;
     const thru = elo?.meta.through;
     const upTo = thru ? (thru.season === rosterSeason ? thru.week : thru.season > rosterSeason ? ps - 1 : 0) : ps - 1;
     // each scored week's twelve scores
@@ -1302,7 +1299,7 @@ function Standings({ rosterSeason }: { rosterSeason: string }) {
           if (me.pts > o.pts) w++; else if (me.pts < o.pts) l++; else tie++;
         }
       }
-      const row = elo?.teams[t.fkey ?? rid];
+      const row = elo?.teams[t.fkey];
       out[rid] = {
         elo: row ? row.elo : null,
         ap: n ? `${w}-${l}${tie ? `-${tie}` : ""}` : null,
@@ -1522,12 +1519,11 @@ function CurrentView({ rosterSeason }: { rosterSeason: string }) {
   const war1 = useProjWar1();
   /* The matrix query is held only for its `error`: `useProjWar1` hands back
      data or null and cannot say which. lib/useJson caches on the path, so
-     this costs one extra `.then` and no second download, and the fallback
-     matters — a matrix that 404s onto a good projections.json still fills
-     the table, so the error arm waits for BOTH to be gone. */
+     this costs one extra `.then` and no second download. */
   const mxQ = useJson<MatrixFile>(caps.projections ? "projections_matrix.json" : null);
-  const projFailed = caps.projections && mxQ.error && war1 == null;
-  const mw = useJson<Matchups>(`${rosterSeason}/matchups.json`).data;
+  const mwQ = useJson<Matchups>(`${rosterSeason}/matchups.json`);
+  const mw = mwQ.data;
+  const projFailed = caps.projections && (mxQ.error || mwQ.error);
   // the per-week lines, for projected points per game on the playoff race
   const oddsW = useJson<WeekOdds>(caps.odds ? `${rosterSeason}/odds.json` : null).data;
   // this season's WAR so far, for the four position blocks. A 404 before the
@@ -1580,7 +1576,7 @@ function CurrentView({ rosterSeason }: { rosterSeason: string }) {
    * and the same function the classic Standings board calls.
    */
   const power = useMemo<PowerRow[] | null>(() => {
-    if (!teams || !war1) return null;
+    if (!teams || !war1 || !mw) return null;
     const built = teams.map(t => {
       const pool = t.players
         .map(pid => ({ id: pid, pos: pInfo(players, pid)[1], war: war1[pid] }))
@@ -1594,7 +1590,7 @@ function CurrentView({ rosterSeason }: { rosterSeason: string }) {
         war: starters.reduce((a, p) => a + p.war, 0),
       };
     });
-    const ps = mw?.playoff_start || 15;
+    const ps = mw.playoff_start;
     /* ONE PROJECTED RECORD FOR THE WHOLE SITE (2026-09-21). The banked W-L
        plus Σ`wp` over the unplayed priced weeks was written out here and
        again in views/Franchises.tsx, and a third way round in views/Home.tsx
@@ -1613,7 +1609,7 @@ function CurrentView({ rosterSeason }: { rosterSeason: string }) {
         rid: b.rid,
         record: { wins: b.w, losses: b.l, ties: b.ti },
         odds: oddsW,
-        played: playedRegWeeks(mw?.teams?.[String(b.rid)], ps),
+        played: playedRegWeeks(mw.teams[String(b.rid)], ps),
         playoffStart: ps,
       });
     /** what a franchise has actually scored, regular season only. teams.json's
@@ -1624,7 +1620,7 @@ function CurrentView({ rosterSeason }: { rosterSeason: string }) {
      *  otherwise — but week-by-week rows are still the only way to get the
      *  count of weeks this figure is divided by.) */
     const scoredOf = (rid: number) => {
-      const rows = (mw?.teams?.[String(rid)] ?? []).filter(e => e[0] < ps);
+      const rows = (mw.teams[String(rid)] ?? []).filter(e => e[0] < ps);
       return { pts: rows.reduce((a, e) => a + e[1], 0), n: rows.length };
     };
     /* POINTS PER WEEK WITH THE PLAYED WEEKS BAKED IN (Max, 2026-09-15). This
@@ -2466,19 +2462,23 @@ function HistoryView({ season }: { season: string }) {
   const mws = useJson<Matchups>(`${season}/matchups.json`).data;
   const wkly = useJson<Weekly>(`${season}/weekly.json`).data;
   const best = useMemo(() => {
-    const ps = mws?.playoff_start ?? 15;
     let teamWeek: { rid: number; week: number; pts: number } | null = null;
-    for (const [rid, list] of Object.entries(mws?.teams ?? {})) {
-      for (const e of list) {
-        if (e[0] >= ps || e[1] == null) continue;
-        if (!teamWeek || e[1] > teamWeek.pts) teamWeek = { rid: Number(rid), week: e[0], pts: e[1] };
-      }
-    }
     let playerWeek: { pid: string; week: number; pts: number } | null = null;
-    for (const [pid, list] of Object.entries(wkly ?? {})) {
-      for (const w of list) {
-        if (w[0] >= ps) continue;
-        if (!playerWeek || w[1] > playerWeek.pts) playerWeek = { pid, week: w[0], pts: w[1] };
+    // both regular-season bests wait on matchups.json: it is the file that
+    // says where the regular season ends
+    if (mws) {
+      const ps = mws.playoff_start;
+      for (const [rid, list] of Object.entries(mws.teams)) {
+        for (const e of list) {
+          if (e[0] >= ps || e[1] == null) continue;
+          if (!teamWeek || e[1] > teamWeek.pts) teamWeek = { rid: Number(rid), week: e[0], pts: e[1] };
+        }
+      }
+      for (const [pid, list] of Object.entries(wkly ?? {})) {
+        for (const w of list) {
+          if (w[0] >= ps) continue;
+          if (!playerWeek || w[1] > playerWeek.pts) playerWeek = { pid, week: w[0], pts: w[1] };
+        }
       }
     }
     // the bracket: winners' rounds only — a consolation game is not a playoff
@@ -2516,12 +2516,10 @@ function HistoryView({ season }: { season: string }) {
    *  a winner rather than rendering an empty block. */
   const fallback = useMemo(() => {
     if (!fr) return null;
-    for (const [key, f] of Object.entries(fr)) {
+    for (const f of Object.values(fr)) {
       const s = seasonRowOf(f, season);
-      // THE KEY IS NOT THE ROSTER SLOT. `Number(key)` on an 18-digit Sleeper
-      // user_id loses precision silently; the season row's own `rid` is the
-      // slot, and the key is the fallback only for pre-`rid` dynasty data.
-      if (s?.finish === 1) return { rid: ridOf(key, s), name: s.name };
+      // THE KEY IS NOT THE ROSTER SLOT: the season row's own `rid` is.
+      if (s?.finish === 1) return { rid: s.rid, name: s.name };
     }
     return null;
   }, [fr, season]);
@@ -2541,9 +2539,9 @@ function HistoryView({ season }: { season: string }) {
      than scanned per row. */
   const finishBySlot = useMemo(() => {
     const m = new Map<number, number | null>();
-    for (const [key, f] of Object.entries(fr ?? {})) {
+    for (const f of Object.values(fr ?? {})) {
       const s = seasonRowOf(f, season);
-      if (s) m.set(ridOf(key, s), s.finish ?? null);
+      if (s) m.set(s.rid, s.finish ?? null);
     }
     return m;
   }, [fr, season]);

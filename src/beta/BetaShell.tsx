@@ -154,7 +154,7 @@ function BetaBoard({ base }: { base: string }) {
   // Sleeper username), and both the Team screen and More want the same array.
   const teamsQ = useJson<TeamT[]>(`${rosterSeason}/teams.json`);
   const teams = teamsQ.data;
-  const identity = useIdentityState(league.key || "default", teams);
+  const identity = useIdentityState(league.key, teams);
 
   // `base` is the shell's address: the bare league.
   // The segment after it — "" only on the index, which is a redirect. The

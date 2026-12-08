@@ -38,9 +38,11 @@ Usage:
 Requires the dump to include players.json (run sleeper_pull.py with --players).
 Outputs CSVs into <data>/analysis/.
 """
-import argparse, csv, json, math, statistics
+import argparse, csv, math, statistics
 from collections import defaultdict
 from pathlib import Path
+
+from ioutil import read_json as load_json   # strict: the one shared reader
 
 CORE = {"QB", "RB", "WR", "TE"}
 
@@ -105,9 +107,6 @@ def norm_win_shift(points, sigma):
         return 0.0
     z = points / (sigma * math.sqrt(2))
     return 0.5 * (1 + math.erf(z / math.sqrt(2))) - 0.5
-
-def load_json(p: Path):
-    return json.loads(p.read_text(encoding="utf-8"))
 
 def core_position(p):
     """The position one player-map record scores at, or None.

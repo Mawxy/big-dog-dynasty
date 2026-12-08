@@ -27,12 +27,14 @@ A one-time fit, committed. Re-run when a few more seasons have closed:
     python scripts/vig_model.py [--start 2010] [--end 2025]
 """
 import argparse
+import datetime
 import json
 import sys
 from pathlib import Path
 from statistics import median
 
 from ioutil import atomic_write
+from seasons import newest_finished_nfl_season
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "data" / "vig_model.json"
@@ -48,7 +50,8 @@ def implied(ml):
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--start", type=int, default=2010)
-    ap.add_argument("--end", type=int, default=2025)
+    ap.add_argument("--end", type=int,
+                    default=newest_finished_nfl_season(datetime.date.today()))
     args = ap.parse_args()
 
     import nflreadpy as nfl

@@ -19,10 +19,10 @@ shard outputs don't know it, and dynasty_movers.py surfaces it in its meta.
 Usage: python scripts/merge_trade_corpus.py  (run from anywhere; paths are
        repo-relative)
 """
-import datetime, json, sys
+import datetime, sys
 from pathlib import Path
 
-from ioutil import write_json
+from ioutil import read_json_optional, write_json
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
@@ -38,23 +38,17 @@ def shard_warning(n_merged, expected=EXPECTED_SHARDS):
             f"that share of the leagues this run")
 
 
-def load(p):
-    try:
-        return json.loads(p.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return None
-    except json.JSONDecodeError:
-        print(f"warning: {p} did not parse — skipping it", file=sys.stderr)
-        return None
-
-
 def main():
     trades = {}
     n_in = n_shards = 0
     shards = sorted(DATA.glob("trade_corpus_[0-9].json"))
     sources = [DATA / "trade_corpus.json", *shards]
     for src in sources:
-        d = load(src)
+        # A shard that is present but does not parse raises. It used to be
+        # skipped with a stderr line, which published a movers board missing a
+        # quarter of the leagues as if the merge had worked; the crawl writes
+        # its shard atomically, so an unparseable one is damage, not a state.
+        d = read_json_optional(src)
         if d is not None and src in shards:
             n_shards += 1
         for t in (d or {}).get("trades", []):
@@ -69,7 +63,7 @@ def main():
     if warning:
         print(warning)
 
-    prev = load(DATA / "trade_corpus.json") or {}
+    prev = read_json_optional(DATA / "trade_corpus.json", {})
     # Coverage, not eligibility: crawl_leagues.json counts every league the
     # crawl WILL work through (~80k), but the board's "across N leagues" claim
     # must only count leagues whose trades are actually in the corpus. Shard

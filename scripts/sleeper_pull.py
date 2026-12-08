@@ -17,7 +17,7 @@ Usage:
 
 No dependencies beyond the standard library. Read-only API, no auth.
 """
-import argparse, datetime as _dt, json, sys
+import argparse, datetime as _dt, json, shutil, sys
 from pathlib import Path
 
 # One Sleeper client for the whole repo. This script's semantics ARE the shared
@@ -25,7 +25,6 @@ from pathlib import Path
 # rather than returning a silent None — so it takes the defaults unchanged.
 from sleeper_http import get
 from ioutil import atomic_write
-from sleeper_war import core_position
 
 def save(obj, path: Path):
     atomic_write(path, json.dumps(obj, indent=2))
@@ -130,7 +129,43 @@ def newest_of(league_id: str) -> str:
         league_id = nxt
 
 
-def dump_league(league_id: str, root: Path, state=None):
+# FINISHED SEASONS ARE KEPT, NOT RE-PULLED (2026-12-08). The nightly used to
+# walk the whole chain from scratch: ~55 calls a season, for seasons whose
+# every answer is final. With --history-cache a season that is `complete` AND
+# has a successor is copied out after its first full dump and copied back on
+# every later run, for the price of the one /league call the chain walk needs
+# anyway.
+#
+# "Has a successor" is load-bearing. A complete league that is still the chain
+# head is the league managers trade in all offseason, so its rosters,
+# transactions and traded picks keep moving until the commissioner rolls it
+# over. Only once a newer league_id exists is the old one frozen.
+#
+# The marker's version is the shape of the dump: bump it whenever dump_league
+# writes a file it did not write before, or every kept season stays without it.
+HISTORY_MARKER = ".complete-v1"
+
+
+def restore_season(kept: Path, d: Path) -> bool:
+    """Copy a kept season into the dump. False if there is no complete copy."""
+    if not (kept / HISTORY_MARKER).exists():
+        return False
+    shutil.copytree(kept, d, dirs_exist_ok=True,
+                    ignore=shutil.ignore_patterns(HISTORY_MARKER))
+    return True
+
+
+def keep_season(d: Path, kept: Path):
+    """Copy a fully dumped season out. The marker goes last, so a copy that
+    was interrupted is never mistaken for a whole one."""
+    if kept.exists():
+        shutil.rmtree(kept)
+    shutil.copytree(d, kept)
+    (kept / HISTORY_MARKER).write_text("", encoding="utf-8")
+
+
+def dump_league(league_id: str, root: Path, state=None, history=None,
+                is_head=True, stats_cache=None):
     """Dump one season's league and return its previous_league_id (or None)."""
     league = get(f"/league/{league_id}")
     if not league:
@@ -139,6 +174,12 @@ def dump_league(league_id: str, root: Path, state=None):
     season = league.get("season", "unknown")
     d = root / season
     print(f"Season {season} — {league.get('name')} ({league_id})")
+    frozen = (history is not None and not is_head
+              and league.get("status") == "complete")
+    kept = history / str(league_id) if frozen else None
+    if frozen and restore_season(kept, d):
+        print(f"  restored from {kept} (finished season, not re-pulled)")
+        return league.get("previous_league_id")
     save(league, d / "league.json")
     save(require(get(f"/league/{league_id}/rosters"), f"league {league_id} rosters"),
          d / "rosters.json")
@@ -233,7 +274,8 @@ def dump_league(league_id: str, root: Path, state=None):
         if week_scored:
             rows = fetch_week_stats(
                 season, wk,
-                strict=str(season).isdigit() and int(season) >= STATS_ERA)
+                strict=str(season).isdigit() and int(season) >= STATS_ERA,
+                cache=stats_cache)
             # played: bye vs DNP, per the position rule in row_played()
             played = {r["player_id"]: (r.get("team") or "")
                       for r in rows if r.get("player_id") and row_played(r)}
@@ -247,6 +289,9 @@ def dump_league(league_id: str, root: Path, state=None):
             if allstats:
                 save(allstats, d / "allstats" / f"week_{wk:02d}.json")
 
+    if frozen:
+        keep_season(d, kept)
+        print(f"  kept {kept} for later runs")
     return league.get("previous_league_id")
 
 
@@ -281,13 +326,7 @@ def row_played(row):
     off_snp 0). Keeps this aligned with nfl_history.row_played_hist, which now
     reads weekly roster status to make the same call on nflverse inputs."""
     st = row.get("stats") or {}
-    pl = row.get("player") or {}
-    pos = core_position(pl)
     has_stats = any(st.get(k) for k in _OFF_STATS)
-    # position is still read (callers and the fallback depend on it) but no
-    # longer changes the answer — see the docstring for why the QB carve-out
-    # was retired.
-    _ = pos
     # RB/WR/TE (and unknown-position fallback): dressed = played
     return bool(st.get("gp") or st.get("off_snp") or st.get("def_snp")
                 or st.get("st_snp") or st.get("tm_off_snp")
@@ -300,7 +339,7 @@ def row_played(row):
 STATS_ERA = 2022
 
 
-def fetch_week_stats(season, week, strict=False):
+def fetch_week_stats(season, week, strict=False, cache=None):
     """Full-NFL QB/RB/WR/TE stat lines for one week — EVERY player, rostered or
     free agent. One call feeds two consumers: the `played` set (bye vs DNP) and
     `allstats` (the full scored universe sleeper_war uses to fix the startable
@@ -311,7 +350,15 @@ def fetch_week_stats(season, week, strict=False):
     played/ and no allstats/ file at all — and sleeper_war, seeing no played
     file, falls back to its "0.00 = DNP" rule and blanks VoWP for the whole
     season off one bad request. `strict` refuses that trade through the same
-    require() the must-exist resources use."""
+    require() the must-exist resources use.
+
+    The feed is the whole NFL, not one league, so two leagues pulled in the
+    same run ask for identical bytes. `cache` is a directory both pulls share:
+    the first writes the week, the second reads it. Only a non-empty answer is
+    kept, so a miss is always asked again."""
+    hit = cache / str(season) / f"week_{int(week):02d}.json" if cache else None
+    if hit and hit.exists():
+        return json.loads(hit.read_text(encoding="utf-8"))
     url = (f"https://api.sleeper.app/stats/nfl/{season}/{week}"
            f"?season_type=regular&position[]=QB&position[]=RB&position[]=WR&position[]=TE")
     rows = get(url)
@@ -319,6 +366,8 @@ def fetch_week_stats(season, week, strict=False):
         # `rows or None` folds [] into the null case: both mean the feed told
         # us nothing about a week that is definitely in the books
         require(rows or None, f"{season} week {week} stats (a completed week)")
+    if hit and rows:
+        atomic_write(hit, json.dumps(rows))
     return rows or []
 
 def main():
@@ -335,6 +384,16 @@ def main():
                          "while everything else runs daily against the cached copy.")
     ap.add_argument("--no-history", action="store_true", help="Only the given league, don't walk previous seasons")
     ap.add_argument("--no-forward", action="store_true", help="Don't follow the chain forward to newer seasons — pull exactly the id given")
+    ap.add_argument("--history-cache", type=Path,
+                    help="Directory of finished seasons kept between runs, one "
+                         "folder per league_id. A complete season that has a "
+                         "successor is copied here after its first full pull "
+                         "and restored from here afterwards (see HISTORY_MARKER).")
+    ap.add_argument("--stats-cache", type=Path,
+                    help="Directory for the league-independent weekly stats "
+                         "feed, so a second league pulled in the same run does "
+                         "not download the same weeks again. Not for reuse "
+                         "across days: a finished week still takes corrections.")
     args = ap.parse_args()
 
     root = Path(args.out)
@@ -379,8 +438,10 @@ def main():
 
     seen = set()
     while league_id and league_id not in seen:
+        is_head = not seen          # the id the walk started from: the newest season
         seen.add(league_id)
-        league_id = dump_league(league_id, root, state)
+        league_id = dump_league(league_id, root, state, history=args.history_cache,
+                                is_head=is_head, stats_cache=args.stats_cache)
         if args.no_history:
             break
 

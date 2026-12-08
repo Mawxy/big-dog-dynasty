@@ -365,7 +365,7 @@ export function TradeGrid({ t, ctx, who, owner, playerTo }: {
 export function usePlayed(): (t: TradeT) => boolean {
   const phase = useSeasonPhase();
   const lastScored = phase.offseason ? 0
-    : phase.playoffs ? phase.playoffStart - 1
+    : phase.playoffs && phase.playoffStart != null ? phase.playoffStart - 1
       : (phase.week ?? 1) - 1;
   const { latest, loading, rosterSeason } = phase;
   return useCallback((t: TradeT) => {

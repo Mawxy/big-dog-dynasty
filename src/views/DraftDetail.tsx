@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import type { Drafts, Franchises, SummaryRow, Trade, TradesPayload } from "../lib/types";
+import type { Drafts, Franchises, SummaryRow, Trade, TradesFile } from "../lib/types";
 import { jl } from "../lib/data";
 import { useJson } from "../lib/useJson";
-import { readTrades } from "../lib/trades";
 import { sgnWar2 as sgnWar, warInk } from "../lib/stats";
 import { latestSeasonOf, POS_COLOR } from "../lib/league";
 import { useLeague, useShellPath } from "../lib/context";
@@ -44,11 +43,9 @@ export default function DraftDetail() {
   const drafts = draftsFile.data;
   const err = draftsFile.error;
   const fr = useJson<Franchises>("franchises.json").data;
-  // readTrades, not an inline Array.isArray: a TradesFile written without its
-  // `trades` key otherwise leaves this undefined
-  const tradesFile = useJson<TradesPayload>("trades.json");
+  const tradesFile = useJson<TradesFile>("trades.json");
   const trades = useMemo<Trade[] | null>(
-    () => (tradesFile.data ? readTrades(tradesFile.data).trades
+    () => (tradesFile.data ? tradesFile.data.trades
       : tradesFile.error ? [] : null),
     [tradesFile.data, tradesFile.error]);
 

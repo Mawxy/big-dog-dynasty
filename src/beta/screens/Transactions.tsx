@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import type { Franchises, FranchiseTx, Team, TradesPayload } from "../../lib/types";
+import type { Franchises, FranchiseTx, Team, TradesFile } from "../../lib/types";
 import { useJson } from "../../lib/useJson";
 import { useLeagueCaps } from "../../lib/caps";
 import { useLeague } from "../../lib/context";
 import { rosterSeasonOf } from "../../lib/league";
 import { seasonRowOf } from "../../lib/seasons";
-import { readTrades, tradeWhen } from "../../lib/trades";
+import { tradeWhen } from "../../lib/trades";
 import { tradeId } from "../../lib/tradeLineage";
 import { MOVE_LABEL } from "../model";
 import { Band, DataError, LensStrip, Sheet, SheetRow, useBetaPath } from "../ui";
@@ -252,9 +252,9 @@ export default function Transactions() {
 
 function Trades({ f, teams }: { f: Filters; teams: Team[] | null }) {
   const betaPath = useBetaPath();
-  const file = useJson<TradesPayload>("trades.json");
+  const file = useJson<TradesFile>("trades.json");
   const all = useMemo(() => (file.data
-    ? readTrades(file.data).trades.filter(t => t.sides.length >= 2).sort((a, b) => b.ts - a.ts)
+    ? file.data.trades.filter(t => t.sides.length >= 2).sort((a, b) => b.ts - a.ts)
     : null), [file.data]);
   /* built ONCE for the feed, never per card: the pick ladder, the market feed
      and the at-trade read (see `useGridCtx`) */

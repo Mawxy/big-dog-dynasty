@@ -82,7 +82,7 @@ const winProb = (ma: number, sa: number, mb: number, sb: number) =>
   0.5 * (1 + erf((ma - mb) / Math.sqrt(2 * (sa * sa + sb * sb))));
 
 export function buildState(mw: Matchups, odds: WeekOdds): MachineState | null {
-  const ps = mw.playoff_start || 15;
+  const ps = mw.playoff_start;
   const rids = [...new Set([
     ...Object.keys(mw.teams).map(Number),
     ...Object.values(mw.schedule ?? {}).flatMap(pairs => pairs.flat()),

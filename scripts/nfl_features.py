@@ -65,11 +65,13 @@ nflverse downloads are blocked in some sandboxes.
 """
 import argparse
 import csv
+import datetime
 import io
 import sys
 from pathlib import Path
 
 from ioutil import atomic_write
+from seasons import newest_finished_nfl_season
 
 ROOT = Path(__file__).resolve().parent.parent
 HIST = ROOT / "nfl_history"
@@ -484,7 +486,10 @@ def weekly_features(season, nfl, stats, fails):
 def main():
     ap = argparse.ArgumentParser(description="nflverse -> per-season skill features")
     ap.add_argument("--start", type=int, default=2014)
-    ap.add_argument("--end", type=int, default=2025)
+    # the newest FINISHED season unless told otherwise (the nightly passes the
+    # roster season explicitly); a hardcoded year stopped hand runs a season short
+    ap.add_argument("--end", type=int,
+                    default=newest_finished_nfl_season(datetime.date.today()))
     ap.add_argument("--out", default="nfl_history_data/features")
     args = ap.parse_args()
 

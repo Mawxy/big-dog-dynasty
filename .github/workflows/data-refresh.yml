@@ -76,9 +76,10 @@ jobs:
       # movers job runs on odd hours from 01:xx, so in practice the map is
       # usually already warm by the time this 06:17 run starts.
       #
-      # restore-keys are a two-step fallback: the newest earlier DAILY copy
-      # first, then `players-nfl-` to pick up the weekly job's save, so a clone
-      # with neither still lands something.
+      # restore-keys picks up the newest earlier DAILY copy. There was a second
+      # prefix, `players-nfl-`, for a weekly copy players-refresh.yml saved; it
+      # could never win (it is also a prefix of every daily key, and a daily
+      # entry is always newer) and that job now shares this key instead.
       - name: Day stamp for the player-map cache key
         id: day
         run: echo "d=$(date -u +%F)" >> "$GITHUB_OUTPUT"
@@ -88,9 +89,7 @@ jobs:
         with:
           path: sleeper_data/players.json
           key: players-nfl-daily-${{ steps.day.outputs.d }}
-          restore-keys: |
-            players-nfl-daily-
-            players-nfl-
+          restore-keys: players-nfl-daily-
       # Fetch whenever TODAY's key missed — a prefix restore gives us yesterday's
       # map, which is the staleness this block exists to remove. The original
       # self-heal is kept inside it: a first run, or a cache evicted after 7 idle
@@ -112,7 +111,7 @@ jobs:
             }
           else
             echo "::warning title=Player map cache miss::nothing restored at all — \
-            downloading inline. Check that players-refresh.yml is running weekly."
+            downloading inline. Expected only on a first run or after 7 idle days."
             python scripts/sleeper_pull.py --players-only --out sleeper_data
           fi
       - name: Report the player map in play
@@ -124,8 +123,32 @@ jobs:
       # created, update this id by hand. History keeps working either way —
       # sleeper_pull walks previous_league_id back through 2022 — so a missed
       # update fails quietly: the site simply never gains the new season.
+      # ---- finished seasons: kept, not re-pulled (2026-12-08) ---------------
+      # sleeper_data/ is gitignored and was rebuilt from nothing every night:
+      # ~55 calls a season across nine league-seasons, for seasons whose every
+      # answer is final — 81s + 55s of a 3.5-minute job. sleeper_pull now copies
+      # a finished season that has a successor into .sleeper-history/<league_id>
+      # after its first full pull and restores it from there afterwards (see
+      # HISTORY_MARKER in the script for exactly which seasons qualify).
+      #
+      # Restore is by prefix, save is keyed on the SET of kept seasons, so the
+      # cache is written again only when a season is added — once a year per
+      # league. A miss (first run, or an eviction) is a full pull, as before.
+      - name: Restore finished seasons' Sleeper dumps
+        id: hist
+        uses: actions/cache/restore@v4
+        with:
+          path: .sleeper-history
+          key: sleeper-history-v1-none      # never saved: restore is by prefix
+          restore-keys: sleeper-history-v1-
+      # --stats-cache: the weekly stats feed is the whole NFL, not one league,
+      # so the second league's pull below reads the weeks this one fetched
+      # instead of downloading them again. Per run only — RUNNER_TEMP, never
+      # cached across days, because a finished week still takes corrections.
       - name: Pull league history from Sleeper
-        run: python scripts/sleeper_pull.py 1312221243742621696 --out sleeper_data
+        run: |
+          python scripts/sleeper_pull.py 1312221243742621696 --out sleeper_data \
+            --history-cache .sleeper-history --stats-cache "$RUNNER_TEMP/sleeper-stats"
       - name: Compute WAA/WAR
         run: python scripts/sleeper_war.py --data sleeper_data
       - name: Build site JSON
@@ -148,10 +171,26 @@ jobs:
         continue-on-error: true
         run: |
           cp data/leagues.json "${RUNNER_TEMP:-/tmp}/leagues.pre-pizza.json"
-          python scripts/sleeper_pull.py 1382780734728597504 --out sleeper_data_pizza
+          python scripts/sleeper_pull.py 1382780734728597504 --out sleeper_data_pizza \
+            --history-cache .sleeper-history --stats-cache "$RUNNER_TEMP/sleeper-stats"
           cp sleeper_data/players.json sleeper_data_pizza/players.json
           python scripts/sleeper_war.py --data sleeper_data_pizza
           python scripts/build_site_data.py --data sleeper_data_pizza --out data
+      # After BOTH pulls, so one entry carries both leagues' finished seasons.
+      # The key is a hash of which seasons are complete on disk; when it equals
+      # the key that was restored, nothing was added and there is nothing to save.
+      - name: Key the kept seasons by what is in them
+        id: histkey
+        run: |
+          set_hash=$(find .sleeper-history -mindepth 2 -maxdepth 2 -name '.complete-*' 2>/dev/null \
+                       | sort | sha256sum | cut -c1-16)
+          echo "key=sleeper-history-v1-$set_hash" >> "$GITHUB_OUTPUT"
+      - name: Save the kept seasons when one was added
+        if: hashFiles('.sleeper-history/**') != '' && steps.histkey.outputs.key != steps.hist.outputs.cache-matched-key
+        uses: actions/cache/save@v4
+        with:
+          path: .sleeper-history
+          key: ${{ steps.histkey.outputs.key }}
       - name: Flag Pineapple Pizza failure
         if: steps.pizza.outcome == 'failure'
         run: |

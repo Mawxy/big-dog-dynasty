@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import type {
-  Franchises, Matchups, PickValues, PicksOwned, Team, TradesPayload, Values,
+  Franchises, Matchups, PickValues, PicksOwned, Team, TradesFile, Values,
 } from "../lib/types";
 import { useJson } from "../lib/useJson";
 import { useCvi, useDvi, useProjWar, useProjWar1 } from "../lib/useIndices";
@@ -77,10 +77,6 @@ export function starterSum<T extends { id: string; pos: string }>(
   for (const a of pool) if (seated.has(a.id)) sum += value(a) ?? 0;
   return sum;
 }
-
-/** the band note every screen showing one of these figures prints */
-export const STARTERS_NOTE =
-  "Each index prices its own best legal lineup — the best dynasty nine and the best win-now nine can differ";
 
 /* ========================================================================
    PICK TIERS — where a future pick lands, inferred from its ORIGINAL owner
@@ -170,10 +166,12 @@ export function useSeasonPhase() {
   const latest = latestSeasonOf(meta);
   const mw = useJson<Matchups>(`${rosterSeason}/matchups.json`).data;
   return useMemo(() => {
-    const ps = mw?.playoff_start ?? 15;
+    // null until matchups.json lands — `loading` below says so, and every
+    // other field reads as the offseason it cannot yet tell apart from
+    const ps = mw?.playoff_start ?? null;
     const played = new Set<number>();
-    for (const list of Object.values(mw?.teams ?? {}))
-      for (const e of list) if (e[0] < ps) played.add(e[0]);
+    if (mw) for (const list of Object.values(mw.teams))
+      for (const e of list) if (e[0] < mw.playoff_start) played.add(e[0]);
     const offseason = played.size === 0;
     /* THE REGULAR SEASON IS OVER once its last week has been scored, and after
        that there is no "week now in progress" in this file's vocabulary at all
@@ -182,7 +180,7 @@ export function useSeasonPhase() {
        that finished a month earlier, all through the playoffs. A third phase is
        the honest answer: the reader is told the postseason is on rather than
        being handed a stale week number. */
-    const playoffs = !offseason && Math.max(...played) >= ps - 1;
+    const playoffs = ps != null && !offseason && Math.max(...played) >= ps - 1;
     return {
       offseason,
       /** the postseason is under way: every regular-season week is scored */
@@ -239,22 +237,18 @@ export interface StandingRow {
  * lineup WAR and expected wins from the odds file, which need `weekly.json`
  * and `odds.json` on top of these — a phone screen showing five columns should
  * not pay for nine.
+ *
+ * `rows` is null both while the two files are in flight and after either one
+ * fails, so a screen that gates "Loading…" on `rows` alone waits forever on a
+ * failed fetch. Gate on `error` first.
  */
-export function useStandings(season: string | null) {
-  return useStandingsQ(season).rows;
-}
-
-/** The same standings with the fetch's failure kept. `rows` is null both
- *  while the two files are in flight and after either one fails, so a screen
- *  that gates "Loading…" on `rows` alone waits forever on a failed fetch.
- *  Gate on `error` first. */
 export function useStandingsQ(season: string | null) {
   const teamsQ = useJson<Team[]>(season ? `${season}/teams.json` : null);
   const mwQ = useJson<Matchups>(season ? `${season}/matchups.json` : null);
   const teams = teamsQ.data, mw = mwQ.data;
   const rows = useMemo<StandingRow[] | null>(() => {
     if (!teams || !mw) return null;
-    const ps = mw.playoff_start || 15;
+    const ps = mw.playoff_start;
     const rows = teams.map(t => {
       const reg = (mw.teams[String(t.roster_id)] || []).filter(e => e[0] < ps);
       const g = t.wins + t.losses + t.ties;
@@ -263,7 +257,7 @@ export function useStandingsQ(season: string | null) {
         wins: t.wins, losses: t.losses, ties: t.ties,
         rec: `${t.wins}-${t.losses}${t.ties ? `-${t.ties}` : ""}`,
         ppg: g ? t.fpts / g : 0,
-        pf: t.fpts, maxPf: t.ppts ?? null,
+        pf: t.fpts, maxPf: t.ppts,
         played: reg.length,
       };
     });
@@ -344,11 +338,11 @@ export const MOVE_LABEL = (type: string): string =>
  */
 export function useActivity(limit: number) {
   const caps = useLeagueCaps();
-  const trades = useJson<TradesPayload>(caps.trades ? "trades.json" : null).data;
+  const trades = useJson<TradesFile>(caps.trades ? "trades.json" : null).data;
   const fr = useJson<Franchises>("franchises.json").data;
   return useMemo<Activity[] | null>(() => {
     if (!fr) return null;
-    const list = trades ? (Array.isArray(trades) ? trades : trades.trades) : [];
+    const list = trades ? trades.trades : [];
     const out: Activity[] = list.map((t, i) => ({
       kind: "trade" as const, id: `t${i}`,
       ts: t.ts, season: t.season, week: t.week,

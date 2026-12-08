@@ -60,17 +60,13 @@ const NONE: LeagueCaps = {
 /**
  * `leagueCaps(league, defaultKey)` — synchronous, allocation-light, no fetch.
  *
- * `defaultKey` is `leagues.default` from the registry. A league with an empty
- * key is the legacy single-league registry (`legacyRegistry`), which describes
- * data built before the restructure: that data is Big Dog's, so it gets
- * everything.
+ * `defaultKey` is `leagues.default` from the registry.
  */
 export function leagueCaps(
   league: Pick<LeagueEntry, "key" | "kind">, defaultKey: string,
 ): LeagueCaps {
-  const full = !league.key || league.key === defaultKey;
-  // absent `kind` is pre-registry data, which is the dynasty league
-  const dynasty = (league.kind ?? "dynasty") !== "redraft";
+  const full = league.key === defaultKey;
+  const dynasty = league.kind !== "redraft";
   return {
     ...NONE,
     indices: full, projections: full, shards: full,

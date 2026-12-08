@@ -1,4 +1,4 @@
-import type { PlayersMin, Team, Weekly } from "./types";
+import type { PlayersMin, Team } from "./types";
 
 export const pInfo = (players: PlayersMin, pid: string): [string, string, string, number?] =>
   players[pid] ?? [`#${pid}`, "?", ""];
@@ -94,14 +94,6 @@ export function ownerOf(teams: Team[]): Record<string, string> {
   return m;
 }
 
-/** pid -> week -> [WAA, WAR] */
-export function weekIndex(weekly: Weekly): Record<string, Record<number, [number, number]>> {
-  const idx: Record<string, Record<number, [number, number]>> = {};
-  for (const [pid, rows] of Object.entries(weekly))
-    for (const w of rows) (idx[pid] ??= {})[w[0]] = [w[4], w[5]];
-  return idx;
-}
-
 /** season -> URL segment ("ALL" -> "all") */
 export const seasonSeg = (s: string) => s === "ALL" ? "all" : s;
 
@@ -116,13 +108,9 @@ export const FLEX_SLOTS: Record<string, string[]> = {
 /** narrowest slot first, so a wide slot can't strand a narrow one */
 const FLEX_ORDER = Object.keys(FLEX_SLOTS).sort((a, b) => FLEX_SLOTS[a].length - FLEX_SLOTS[b].length);
 const NON_STARTING = new Set(["BN", "IR", "TAXI"]);
-/** used until meta.rosterPositions exists (site data predating that field) */
-export const DEFAULT_LINEUP = ["QB", "RB", "RB", "WR", "WR", "WR", "TE", "FLEX", "SUPER_FLEX"];
 
-/** The league's starting-lineup shape, with the fallback for site data written
- *  before meta carried it. Six call sites wrote this ternary out. */
-export const lineupOf = (m: { rosterPositions?: string[] }) =>
-  m.rosterPositions?.length ? m.rosterPositions : DEFAULT_LINEUP;
+/** the league's roster shape, as meta.json states it */
+export const lineupOf = (m: { rosterPositions: string[] }) => m.rosterPositions;
 
 /** Sleeper-style short labels for lineup slots */
 export const SLOT_LABEL: Record<string, string> = {
@@ -142,7 +130,7 @@ export interface LineupSlot<T> { slot: string; player: T | null }
  * if the roster can't fill it. `starters` is the chosen ids for bench splitting.
  */
 export function optimalLineup<T extends { id: string; pos: string; war: number }>(
-  players: T[], lineup: string[] = DEFAULT_LINEUP,
+  players: T[], lineup: string[],
 ): { slots: LineupSlot<T>[]; starters: Set<string> } {
   const slots: LineupSlot<T>[] = lineup
     .filter(s => !NON_STARTING.has(s))
@@ -183,7 +171,7 @@ export interface Priced { id: string; pos: string; war: number }
  */
 export function pricedLineup<V extends { pos: string }>(
   team: Team, index: Record<string, V>, valueOf: (pid: string, row: V) => number,
-  lineup?: string[],
+  lineup: string[],
 ): { pool: Priced[]; slots: LineupSlot<Priced>[]; starters: number; roster: number } {
   const pool: Priced[] = [];
   for (const pid of team.players) {
@@ -197,9 +185,3 @@ export function pricedLineup<V extends { pos: string }>(
     roster: pool.reduce((a, p) => a + p.war, 0),
   };
 }
-
-/** just the starters figure — the best legal lineup, summed in one currency */
-export const starterTotal = <V extends { pos: string }>(
-  team: Team, index: Record<string, V>, valueOf: (pid: string, row: V) => number,
-  lineup?: string[],
-) => pricedLineup(team, index, valueOf, lineup).starters;

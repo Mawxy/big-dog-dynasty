@@ -13,7 +13,7 @@ implied WAR fitted at 7451).
 ONE DEFINITION, Python side. KEEP IN LOCKSTEP with LADDER in src/lib/values.ts
 (tests/test_ktc_cols.py compares the two).
 """
-import json
+from ioutil import read_json
 
 #: league class -> columns to try, most specific first. The fallback walks DOWN
 #: the ladder so a values.json built before a premium column existed degrades
@@ -46,9 +46,11 @@ def tep_ratio(row, tep=""):
 
 
 def league_tep(data_dir):
-    """The league's `tep` class off its meta.json; "" when absent."""
-    try:
-        with open(data_dir / "meta.json", encoding="utf-8") as fh:
-            return json.load(fh).get("tep") or ""
-    except (OSError, ValueError):
-        return ""
+    """The league's `tep` class off its meta.json; "" for a league with no
+    TE premium.
+
+    meta.json must be there: build_site_data writes it for every league and it
+    is committed. A missing or unparseable one used to read as "" — "no
+    premium" — which priced a TE-premium league in the base KTC column in
+    DVI, Bridge B and the trade ledger at once, with nothing to say so."""
+    return read_json(data_dir / "meta.json").get("tep") or ""

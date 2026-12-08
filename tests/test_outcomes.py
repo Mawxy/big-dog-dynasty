@@ -866,7 +866,7 @@ class DraftWalkTest(unittest.TestCase):
         pmeta = {"p1": {"exp": 0, "name": "P", "pos": "WR"}}
         with mock.patch.object(sc, "ROOT", tmp), mock.patch.object(sc, "get", get), \
                 mock.patch.object(sc, "time", clock), \
-                mock.patch.object(sc, "load_player_meta", lambda _sd: pmeta), \
+                mock.patch.object(sc, "load_players_nfl", lambda _sd: pmeta), \
                 contextlib.redirect_stderr(io.StringIO()):
             sc.mode_drafts(args, clock.now)
         read = lambda name: json.loads((state / name).read_text(encoding="utf-8"))

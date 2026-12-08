@@ -75,7 +75,7 @@ import argparse, json, math, random, statistics, sys
 from collections import defaultdict
 from pathlib import Path
 
-from ioutil import atomic_write
+from ioutil import atomic_write, read_json, read_json_optional
 from leaguepaths import DataDir
 from playoff_wpa import MIN_SD, shrink, win_prob
 
@@ -91,11 +91,6 @@ BENCH = {"BN", "IR", "TAXI"}
 # Fallback spread for a player with no form anywhere — a rookie in week 1.
 # Deliberately wide: an unknown should not arrive as a confident number.
 DEFAULT_SD = 8.0
-
-
-def load(p):
-    p = Path(p)
-    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
 
 
 def best_lineup(cands, slots):
@@ -164,7 +159,7 @@ def snapshot_projections(season, ld, sproj, week):
     if not week or not sproj:
         return False
     f = ld / season / "proj_history.json"
-    hist = load(f) or {}
+    hist = read_json_optional(f) or {}
     # FIRST write for a week wins. The pipeline runs daily, and Sleeper's
     # nfl_state week does not advance until after the week completes — so a
     # Monday run would otherwise overwrite the week's snapshot with numbers
@@ -206,18 +201,22 @@ def snapshot_week(state, seasons):
 def season_odds(season, ld, raw_root, sproj):
     """Per-week pregame lines for one season, or None."""
     sdir = ld / season
-    mw = load(sdir / "matchups.json")
-    weekly = load(sdir / "weekly.json")
-    teams = load(sdir / "teams.json")
-    players = load(ld / "players_min.json") or {}
-    league = load(raw_root / season / "league.json") or {}
+    mw = read_json_optional(sdir / "matchups.json")
+    weekly = read_json_optional(sdir / "weekly.json")
+    teams = read_json_optional(sdir / "teams.json")
     if not mw or teams is None:
         return None
+    # Both must exist for a season that has matchups: build_site_data writes
+    # players_min.json and sleeper_pull writes every season's league.json. Read
+    # as {} they gave every player no position and the league no lineup slots,
+    # so each lineup priced at 0.0 and odds.json was written anyway.
+    players = read_json(ld / "players_min.json")
+    league = read_json(raw_root / season / "league.json")
     slots = league.get("roster_positions") or []
     ps = mw.get("playoff_start", 15)
     # projections as they stood in each week, when we have them; the live file
     # is the fallback (and is correct for an upcoming week by definition)
-    phist = load(sdir / "proj_history.json") or {}
+    phist = read_json_optional(sdir / "proj_history.json") or {}
 
     def pos_of(pid):
         # players_min's position is already build_site_data.site_pos: the WAR
@@ -245,7 +244,7 @@ def season_odds(season, ld, raw_root, sproj):
     # which is also what keeps today's projections off a finished season.
     n_po = int((league.get("settings") or {}).get("playoff_teams") or 6)
     po_weeks = ([ps + i for i in range(bracket_rounds(n_po))]
-                if title_open(load(raw_root / season / "winners_bracket.json"),
+                if title_open(read_json_optional(raw_root / season / "winners_bracket.json"),
                               bool(sched_weeks)) else [])
     po_lines = {}
     # The earliest week ANY player has form in. The "is there prior form?" test
@@ -673,7 +672,10 @@ def main():
 
     ld = Path(str(DATA))
     raw_root = Path(args.raw)
-    sproj = (load(ld / "proj_sleeper.json") or {}).get("players") or {}
+    # committed, and rewritten by fetch_projections earlier in the nightly. A
+    # missing file used to read as "no projections", which quoted every unplayed
+    # week off form alone without saying so.
+    sproj = read_json(ld / "proj_sleeper.json")["players"]
     seasons = ([args.season] if args.season
                else sorted(d.name for d in ld.iterdir()
                            if d.is_dir() and d.name.isdigit()
@@ -683,7 +685,7 @@ def main():
 
     print("week odds · pregame only (weeks 1..W-1), projection as the prior")
     if args.snapshot and not args.probe:
-        state = load(raw_root / "nfl_state.json") or {}
+        state = read_json_optional(raw_root / "nfl_state.json") or {}
         got = snapshot_week(state, seasons)
         if got:
             sn, wk = got
@@ -708,10 +710,10 @@ def main():
         # the season simulation rides the same lines, through the bracket,
         # until the title is decided
         po = got.pop("po", None)
-        sim = season_sim(load(ld / s / "matchups.json"), wks,
-                         load(raw_root / s / "league.json") or {},
+        sim = season_sim(read_json_optional(ld / s / "matchups.json"), wks,
+                         read_json(raw_root / s / "league.json"),
                          po_lines=po,
-                         bracket=load(raw_root / s / "winners_bracket.json"))
+                         bracket=read_json_optional(raw_root / s / "winners_bracket.json"))
         if sim:
             got["season"] = {"sims": SIMS, "teams": sim,
                              "model": "Monte Carlo over the remaining schedule on the same "

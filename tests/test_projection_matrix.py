@@ -344,7 +344,7 @@ class TestInSeasonPublication(unittest.TestCase):
     def run_matrix(self, d):
         import project_matrix
         saved_data, saved_argv = project_matrix.DATA, sys.argv
-        project_matrix.DATA = DataDir(d)
+        project_matrix.DATA = DataDir(d, "")   # explicit flat fixture
         sys.argv = ["project_matrix.py"]
         try:
             with redirect_stdout(io.StringIO()):

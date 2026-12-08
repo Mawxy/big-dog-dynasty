@@ -19,8 +19,8 @@ export interface LeagueEntry {
   alias: string;
   name: string;
   /** dynasty | keeper | redraft, from Sleeper settings.type — gates market
-   *  display and franchise keying. Absent in data built before this field. */
-  kind?: "dynasty" | "keeper" | "redraft";
+   *  display and franchise keying. */
+  kind: "dynasty" | "keeper" | "redraft";
   seasons: string[];
   /** newest season with games played */
   latest: string | null;
@@ -39,19 +39,19 @@ export interface Leagues { default: string; leagues: LeagueEntry[] }
 export interface Meta {
   league: string; seasons: string[]; updated: string;
   /** dynasty | keeper | redraft — mirrors LeagueEntry.kind for pages that
-   *  only hold meta. Absent in data built before this field existed. */
-  kind?: "dynasty" | "keeper" | "redraft";
+   *  only hold meta */
+  kind: "dynasty" | "keeper" | "redraft";
   /** newest season with games played — what the stats views default to */
-  latest?: string;
+  latest: string;
   /** whose rosters are live right now. Differs from `latest` all offseason:
    *  use this for anything about who owns whom, `latest` for anything about
-   *  what happened. Absent in site data built before this field existed. */
-  rosterSeason?: string;
-  /** starting-lineup shape, e.g. ["QB","RB","RB",...,"FLEX","SUPER_FLEX"].
-   *  Absent in site data built before this field existed. */
-  rosterPositions?: string[];
-  /** taxi-squad size from league settings */
-  taxiSlots?: number;
+   *  what happened. */
+  rosterSeason: string;
+  /** the league's roster shape, starting slots first, e.g.
+   *  ["QB","RB","RB",...,"FLEX","SUPER_FLEX","BN",...] */
+  rosterPositions: string[];
+  /** taxi-squad size from league settings; 0 where the league has none */
+  taxiSlots: number;
   /** TE-premium class on KTC's ladder: "" none, "tep" TE+, "tepp" TE++,
    *  "teppp" TE+++. Written by build_site_data from scoring_settings; read
    *  through lib/values.ktcOf so every KTC figure on the site is priced in
@@ -72,16 +72,16 @@ export interface Team {
   roster_id: number; team: string; manager: string;
   /** the franchise this roster belongs to THIS season — what /franchise/<key>
    *  links must carry. roster_id as a string for dynasty, owner user_id for
-   *  redraft/keeper. Absent in data built before it; fall back to roster_id. */
-  fkey?: string;
+   *  redraft/keeper. */
+  fkey: string;
   /** the team's picture — Sleeper's custom team logo, else the owner's
    *  avatar thumb (build_site_data.py). Absent in data built before it;
    *  null when the owner has neither. */
   avatar?: string | null;
   wins: number; losses: number; ties: number; fpts: number;
   /** Sleeper's potential points — best possible lineup every week (max PF).
-   *  Absent in data built before 2026-09-09; null when Sleeper has none. */
-  ppts?: number | null;
+   *  Null when Sleeper has none. */
+  ppts: number | null;
   players: string[]; starters: string[]; taxi: string[]; reserve: string[];
 }
 
@@ -89,12 +89,12 @@ export interface Team {
 export type WeeklyRow = [number, number, number, number, number, number];
 export type Weekly = Record<string, WeeklyRow[]>;
 
-/** [week, pts, opp_roster_id, opp_pts, starters, bench?]
- *  `bench` is who was rostered that week and not started — absent in site data
- *  built before it was carried. teams.json can't stand in for it: that's the
- *  end-of-season roster, not the roster as it was in week N. */
+/** [week, pts, opp_roster_id, opp_pts, starters, bench]
+ *  `bench` is who was rostered that week and not started. teams.json can't
+ *  stand in for it: that's the end-of-season roster, not the roster as it was
+ *  in week N. */
 export type MatchEntry =
-  [number, number, number | null, number | null, string[], string[]?, Record<string, number>?];
+  [number, number, number | null, number | null, string[], string[], Record<string, number>?];
 export interface Matchups {
   playoff_start: number; teams: Record<string, MatchEntry[]>;
   /** future-week pairings from Sleeper (preseason): week -> [[ridA, ridB], ...] */
@@ -132,18 +132,6 @@ export interface WeekOdds {
 /** [season, week, text] */
 export type OwnEvent = [string, number, string];
 export type Ownership = Record<string, OwnEvent[]>;
-
-export interface SeasonData {
-  summary: SummaryRow[];
-  teams: Team[];
-  /** pid -> NFL club AT THE TIME (modal played-week team; <season>/nfl_teams.json).
-   *  All-time mode merges seasons oldest-first, so a player's last played club
-   *  wins. Absent for seasons whose dumps predate teams in the played files —
-   *  callers fall back to the current club from players_min. */
-  nflTeams?: Record<string, string>;
-  /** present only in All-time mode: per-season raw data */
-  allData: Record<string, { summary: SummaryRow[] }> | null;
-}
 
 /** player_id -> { week -> "BYE" | "DNP" | "NR" } for missing regular-season weeks */
 export type Absences = Record<string, Record<string, string>>;
@@ -319,27 +307,6 @@ export interface Projection {
   /** year-1 WAR implied by Sleeper's projected points alone (pts_to_war fit) */
   proj_ext: number | null;
   total: number; total_exp: number; total_comp: number;
-  /** which arm wrote the streams: the points-first model on a veteran's own
-   *  history, the same model on an incoming rookie's draft capital, or the
-   *  per-13 rate model for a row neither could price (unjoined names).
-   *  BOTH points arms are the points-first model — see the note above
-   *  `sleeper_scale` in project_matrix.py; reading only "points" dropped all
-   *  56 rookies onto the scalar pair. */
-  src?: "points" | "rookie" | "scalar";
-  /** points-first rows only: projected ppg per year, natural and composite,
-   *  and expected games */
-  ppg_nat?: number[]; ppg_comp?: number[]; games?: number[];
-}
-export interface ProjectionsFile {
-  meta: { seed_season: number; roster_season: number; horizon: number;
-    years: number[]; players: number; model: string; generated: string;
-    /** which engine wrote the file, once the pipeline names it. Optional
-     *  because every committed projections.json predates the field. */
-    engine?: string;
-    /** per-arm row counts (points-first model) */
-    points_players?: number; rookie_players?: number; scalar_players?: number;
-  };
-  players: Projection[];
 }
 /** data/<league>/projections_knn_*.json — the EXPERIMENTAL analog projection.
  *  Runs alongside projections.json, never replaces it: instead of collapsing a
@@ -402,13 +369,6 @@ export interface KnnNeighbour {
   then: (number | null)[];
   then_gp: number[];
 }
-export interface KnnFile {
-  meta: { model: string; space: string; k: number; horizon: number;
-    corpus_seasons: number[]; corpus_rows: number; seed_season: number;
-    absent: string };
-  players: KnnProjection[];
-}
-
 /** data/<league>/projections_matrix.json — the six curves, written by
  *  scripts/project_matrix.py. Two models (scalar, analog) plus their blend,
  *  each with and without Sleeper's depth-chart read folded in.
@@ -427,7 +387,6 @@ export const MATRIX_CURVES = [
   "blend_natural", "blend_composite",
 ] as const;
 export type MatrixCurve = typeof MATRIX_CURVES[number];
-export type MatrixModel = "scalar" | "analog" | "blend";
 
 export type MatrixRow = {
   pid: string; name: string; pos: string; team: string | null;
@@ -450,9 +409,8 @@ export type MatrixRow = {
   d_med: number | null; padded: boolean | null;
   totals: Record<MatrixCurve, number>;
   /** projected position finish per curve and horizon year, ranked within
-   *  position over the whole matrix (project_matrix.position_finishes, since
-   *  2026-10-07). Absent in files built before that. */
-  posFin?: Partial<Record<MatrixCurve, (number | null)[]>>;
+   *  position over the whole matrix (project_matrix.position_finishes) */
+  posFin: Partial<Record<MatrixCurve, (number | null)[]>>;
   /* `banked` and `gp` ride along from BankedRow: his realized regular-season
    *  WAR in the roster season and the games behind it, written by
    *  scripts/inseason.py ONLY while that season is in progress. Absent
@@ -491,9 +449,8 @@ export interface SleeperProj {
   pos: string; pts13: number; ppg: number; raw_pts: number;
   /** which Sleeper endpoint the row was summed from: the WEEKLY projection
    *  lines (the app's own number, and what `ppg` means) or, when he has none,
-   *  the season product divided by 17. Absent in files built before the
-   *  weekly path (2026-08-31). */
-  src?: "weekly" | "season";
+   *  the season product divided by 17 */
+  src: "weekly" | "season";
   /** week -> that week's own projected line (league-scored). Absent week =
    *  bye/absence — a fact, not missing data. Absent map = season-only row. */
   wk?: Record<string, number>;
@@ -502,9 +459,8 @@ export interface SleeperProjFile {
   meta: Record<string, unknown>;
   players: Record<string, SleeperProj>;
   /** NFL club -> week -> opponent club, off the weekly projection items
-   *  (fetch_projections.py). A club with no entry for a week is on its bye.
-   *  Absent in files built before it was carried. */
-  schedule?: Record<string, Record<string, string>>;
+   *  (fetch_projections.py). A club with no entry for a week is on its bye. */
+  schedule: Record<string, Record<string, string>>;
 }
 
 /** The analog read as a player page draws it — his cohort's band, its size and
@@ -555,11 +511,10 @@ export interface PlayerShard extends BankedRow {
 
 /** data/insights.json — written per-franchise outlooks, keyed by roster_id.
  *  `headline` is the one line the team page shows before the outlook is
- *  opened (components/OutlookPanel); absent in outlooks written before
- *  2026-11-17, which draw open. */
+ *  opened (components/OutlookPanel). */
 export interface Insights {
   meta: { generated: string; season: number; note: string };
-  teams: Record<string, { head: string; headline?: string; text: string }>;
+  teams: Record<string, { head: string; headline: string; text: string }>;
 }
 
 /** data/dvi.json — Dynasty Value Index, one 0-100 figure per player.
@@ -647,8 +602,8 @@ export interface FranchiseSeason {
   season: string; name: string; manager: string;
   /** the roster slot this franchise held THAT season — the join key for
    *  matchups/drafts/trades. Constant for dynasty (franchise = slot); varies
-   *  for redraft (franchise = owner). Absent in data built before this. */
-  rid?: number;
+   *  for redraft (franchise = owner). */
+  rid: number;
   wins: number; losses: number; ties: number;
   fpts: number; ppg: number; war: number;
   /** regular-season WAR with perfect start/sit: each week's best legal lineup
@@ -712,11 +667,6 @@ export interface TradeAsset {
    *  the original owner's standing at the time). The ledger's "then" end
    *  uses this and its "now" end uses `tier`, so the delta carries the drift. */
   tierThen?: "Early" | "Mid" | "Late";
-  /** converted picks only: the pick's market price at its tier ON DRAFT DAY —
-   *  the splice point where the asset stops being a pick and becomes the
-   *  player. Delta vs the player's current value = what the slot bought. */
-  mktDraft?: number;
-  fcDraft?: number;
 }
 export interface TradeSide {
   rid: number; team: string; got: TradeAsset[];
@@ -751,9 +701,6 @@ export interface TradesFile {
   };
   trades: Trade[];
 }
-/** trades.json was a bare array before mark-to-market; accept either shape so
- *  the site keeps working against data generated by an older script. */
-export type TradesPayload = Trade[] | TradesFile;
 
 /** data/<season>/bracket.json — the playoff bracket, self-contained:
  *  seeds + names ride along so the Playoffs pages need no second fetch */

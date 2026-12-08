@@ -20,8 +20,9 @@ The split is by what a file is calibrated to, NOT by where it came from:
 classification in ONE list is the point — scattering it across nine scripts is
 how the two halves drift apart.
 """
-import json
 from pathlib import Path
+
+from ioutil import read_json
 
 GLOBAL_FILES = {
     "leagues.json",           # the registry itself
@@ -47,12 +48,29 @@ GLOBAL_FILES = {
 
 
 def league_key(data_root: Path) -> str:
-    """The default league's founding id, or "" when there is no registry yet."""
+    """The default league's founding id, read from the registry.
+
+    There is no "no registry" answer. This used to return "" when leagues.json
+    was missing or did not parse, and DataDir then routed every league file to
+    the flat `data/` root — a layout that stopped existing when the tree moved
+    under data/leagues/<key>/. So a damaged registry did not stop a script; it
+    pointed it at the wrong directory, to read nothing and write beside the
+    real tree. The registry is committed and build_site_data.py maintains it
+    (reading it through its own read_registry, never through here), so its
+    absence is always a broken checkout."""
+    path = Path(data_root) / "leagues.json"
     try:
-        reg = json.loads((Path(data_root) / "leagues.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return ""
-    return reg.get("default") or ""
+        reg = read_json(path)
+    except FileNotFoundError:
+        raise FileNotFoundError(
+            f"{path} not found — the league registry is committed and every "
+            f"league path is resolved through it. Restore it (git checkout) or "
+            f"rebuild it with build_site_data.py; DataDir(root, key) takes an "
+            f"explicit key when there is deliberately no registry.") from None
+    key = reg.get("default")
+    if not key:
+        raise ValueError(f"{path} names no default league")
+    return key
 
 
 class DataDir:
@@ -65,6 +83,9 @@ class DataDir:
 
     def __init__(self, root, key=None):
         self.root = Path(root)
+        # key=None asks the registry, which must exist. An EXPLICIT "" is the
+        # flat layout — league files straight in `root` — and is only ever a
+        # caller's stated choice (test fixtures), never something fallen into.
         self.key = league_key(self.root) if key is None else key
         self.league = self.root / "leagues" / self.key if self.key else self.root
 

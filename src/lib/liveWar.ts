@@ -83,7 +83,7 @@ export function settledBaseline(
   players: PlayersMin,
 ): WarBaseline | null {
   if (!weekly || !mw) return null;
-  const ps = mw.playoff_start || 15;
+  const ps = mw.playoff_start;
   const per: Record<string, Map<number, number[]>> = {};
   const perAvg: Record<string, Map<number, number[]>> = {};
   for (const [pid, rows] of Object.entries(weekly)) {

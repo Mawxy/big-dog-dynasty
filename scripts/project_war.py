@@ -26,14 +26,14 @@ Everything is per-13 (a full healthy season). Inputs are all committed.
 Usage: python scripts/project_war.py [--horizon 3]
 Output: data/projections.json + diagnostics.
 """
-import argparse, csv, datetime, json, math, re, statistics
+import argparse, csv, datetime, json, math, statistics
 from collections import defaultdict
 from pathlib import Path
 from ioutil import atomic_write
 from leaguepaths import DataDir
 # one nickname table for the whole repo — it had drifted between here and
 # pick_value.py, which is a join that works in one file and not the other
-from names import NICK
+from names import NICK, norm_words as norm   # one definition; see names.py
 # and one definition of "last completed season", for the same reason
 from seasons import last_completed_season
 
@@ -76,11 +76,6 @@ def prior_weight(exp, level):
 DEFAULT_AGE = {"QB": 28, "RB": 25, "WR": 26, "TE": 27}
 ROOKIE_AGE = 22                     # typical age on Sep 1 of a player's draft year;
                                     # used when birthdate is unknown but draft class is
-
-
-def norm(s):
-    s = s.lower().replace('.', '').replace("'", '').replace('-', ' ')
-    return re.sub(r'\s+(jr|sr|ii|iii|iv|v)$', '', s.strip())
 
 
 def age_on_sep1(birth, season):

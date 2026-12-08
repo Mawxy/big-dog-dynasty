@@ -44,7 +44,7 @@ import json
 import sys
 from pathlib import Path
 
-from ioutil import atomic_write
+from ioutil import atomic_write, read_json_optional
 from leaguepaths import DataDir
 from sleeper_http import get
 from fetch_projections import (POSITIONS, V1, current_regular_week, default_league_id,
@@ -144,13 +144,6 @@ def update(hist, meta, week, lines, kick, now):
     return wrote
 
 
-def load(p):
-    try:
-        return json.loads(Path(p).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-
-
 def main():
     ap = argparse.ArgumentParser(description="kickoff-locked weekly projection snapshot")
     ap.add_argument("--dry-run", action="store_true")
@@ -179,7 +172,11 @@ def main():
     out = DataDir(ROOT / "data")
     f = Path(out / season / "proj_history.json")
     fm = Path(out / season / "proj_history_meta.json")
-    hist, meta = load(f) or {}, load(fm) or {}
+    # A week not yet snapshotted has no file; that is the only empty start.
+    # These two hold every kickoff-frozen line of the season and are rewritten
+    # whole below, so a copy that does not parse must stop the run — read as {}
+    # it was replaced by this week alone, twenty times a day.
+    hist, meta = read_json_optional(f, {}), read_json_optional(fm, {})
     wrote = update(hist, meta, week, lines, kick, now)
     frozen = sum(1 for _p, (_v, c) in lines.items() if kick and kick.get(c) and now >= kick[c])
     print(f"{season} week {week} @ {iso(now)}: {len(lines)} lines read · {wrote} written · "

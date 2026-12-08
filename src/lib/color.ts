@@ -1,8 +1,5 @@
 /**
  * Color math for heat cells, shared by the screens that shade figures.
- *
- * views/Draft.tsx still carries its own copies of these two (it predates this
- * module); new heat maps import from here.
  */
 
 /** linear blend of two #rrggbb colors, t clamped to 0..1 */

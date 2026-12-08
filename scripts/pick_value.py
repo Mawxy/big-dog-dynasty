@@ -35,7 +35,7 @@ if a future class adds edge cases.
 
 Usage: python scripts/pick_value.py [--last-season 2025]
 """
-import argparse, csv, json, re, statistics
+import argparse, csv, json, statistics
 from collections import defaultdict
 from pathlib import Path
 from ioutil import atomic_write
@@ -44,7 +44,7 @@ from leaguepaths import DataDir
 from franchise_players import FRANCHISE_BAR, MIN_SEASONS as FRANCHISE_SEASONS
 # ...and so does the nickname table. This file used to carry its own copy, one
 # entry short of project_war.py's, so 'chig' joined there and not here.
-from names import NICK
+from names import NICK, norm_words as norm   # one definition; see names.py
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -95,11 +95,6 @@ NO_GSIS = {'Travis Hunter'}                   # nflverse pos CB -> absent from
 
 ROUND_NAME = {1: '1st', 2: '2nd', 3: '3rd', 4: '4th'}
 TIER_NAME = {'E': 'Early', 'M': 'Mid', 'L': 'Late'}
-
-
-def norm(s):
-    s = s.lower().replace('.', '').replace("'", '').replace('-', ' ')
-    return re.sub(r'\s+(jr|sr|ii|iii|iv|v)$', '', s.strip())
 
 
 def pick_key(p):
@@ -220,7 +215,11 @@ def latest_history_season():
     yrs = [int(f.stem.rsplit('_', 1)[-1])
            for f in (ROOT / 'nfl_history').glob('waa_war_*.csv')
            if f.stem.rsplit('_', 1)[-1].isdigit()]
-    return max(yrs) if yrs else 2025
+    if not yrs:
+        # the CSVs are committed; a hardcoded year here would rot silently
+        raise SystemExit(f"no waa_war_<year>.csv under {ROOT / 'nfl_history'} — the "
+                         "WAR history is committed; restore it or run war-history first")
+    return max(yrs)
 
 
 def main():

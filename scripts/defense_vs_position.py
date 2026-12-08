@@ -62,7 +62,7 @@ from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ioutil import atomic_write                                   # noqa: E402
+from ioutil import atomic_write, read_json_optional               # noqa: E402
 from nfl_history import score_row                                 # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -277,10 +277,8 @@ def main(argv=None):
         print(f"  ! no {season} stats yet ({e}); publishing last season's prior only")
         cur_raw = []
     sdir = a.out / "leagues" / key / str(season)
-    try:
-        games = json.loads((sdir / "nfl_games.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        games = {}
+    # no games file = no trim (complete_rows); one that does not parse raises
+    games = read_json_optional(sdir / "nfl_games.json", {})
     full = complete_rows(cur_raw, games)
     if len(full) < len(cur_raw):
         dropped = sorted({r["week"] for r in cur_raw} - {r["week"] for r in full})

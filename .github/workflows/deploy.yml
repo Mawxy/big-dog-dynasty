@@ -59,12 +59,37 @@ jobs:
     environment:
       name: github-pages
     steps:
+      # `ref: main` IS the "pick up the data commit that just landed" step: it
+      # checks out the branch tip as of now, not the sha that triggered the run,
+      # so a chained deploy sees the commit its caller just pushed. A
+      # `git pull --ff-only` used to follow it and did nothing but cost 26-30s
+      # of every deploy (it deepens the shallow clone to do it) — removed
+      # 2026-12-08.
       - uses: actions/checkout@v4
         with:
           ref: main
-      - name: Pick up any data commit that just landed
-        run: git pull --ff-only
+      # ---- the built site, cached on its sources (2026-12-08) ---------------
+      # Almost every deploy is a DATA deploy: a crawl or the nightly committed
+      # JSON and not one source file moved, yet each one ran setup-node, npm ci,
+      # the typecheck and the build to produce the same bundle as the run
+      # before. The bundle is a pure function of the files hashed below (the
+      # build inlines no build id — see vite.config.ts — and reads nothing under
+      # data/), so an exact hit restores dist/ and skips all four steps.
+      #
+      # An exact hit only: no restore-keys, because a near-miss would publish a
+      # bundle built from different sources. The typecheck gate is not weakened
+      # — a hit means these exact sources already passed it when the entry was
+      # saved. This file is in the hash so a change to the build steps or the
+      # Node version rebuilds. Saved straight after the build, BEFORE data/ is
+      # copied in, so the entry never carries a night's data.
+      - name: Restore the built site if its sources are unchanged
+        id: site
+        uses: actions/cache/restore@v4
+        with:
+          path: dist
+          key: site-build-${{ hashFiles('src/**', 'public/**', 'tests/**/*.ts', 'index.html', 'package.json', 'package-lock.json', 'vite.config.ts', 'tsconfig*.json', '.github/workflows/deploy.yml') }}
       - uses: actions/setup-node@v4
+        if: steps.site.outputs.cache-hit != 'true'
         with:
           # 22, matching tests.yml. Node 20 went end-of-life, so the shipping
           # build was on an unsupported runtime while CI typechecked on 22 —
@@ -75,9 +100,18 @@ jobs:
           node-version: "22"
           cache: npm
       - run: npm ci
+        if: steps.site.outputs.cache-hit != 'true'
       - name: Typecheck (vite build does NOT typecheck — this is the only gate)
+        if: steps.site.outputs.cache-hit != 'true'
         run: npm run typecheck
       - run: npm run build
+        if: steps.site.outputs.cache-hit != 'true'
+      - name: Save the built site
+        if: steps.site.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: dist
+          key: ${{ steps.site.outputs.cache-primary-key }}
       - name: Bundle league data into the site
         run: cp -r data dist/data
       # `cp -r data` is a blunt copy of the whole tracked directory, and a large

@@ -1,0 +1,58 @@
+/* Insights > Trade (screens/TradeVolume.tsx).
+
+   The three charts are drawn in a 360-unit viewBox, a phone's width, and
+   scale up from there; the box is capped so a desktop board does not blow a
+   phone drawing up to poster size. Everything is achromatic except this
+   league's own trace, which is the screen's one accent. */
+
+.tv-headsub {
+  font: 400 14px/1 var(--cond); letter-spacing: .1em; text-transform: uppercase; color: var(--dim);
+}
+
+.tv-key {
+  display: flex; flex-wrap: wrap; gap: 4px 16px;
+  padding: 10px var(--v3pad) 0;
+  font: 400 11.5px/1.3 var(--sans); color: var(--dim);
+}
+.tv-key i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; vertical-align: -1px; }
+.tv-key i.shape { background: var(--rule-2); }
+.tv-key i.med { height: 2px; vertical-align: 3px; background: var(--txt2); }
+.tv-key i.home { width: 8px; height: 8px; background: var(--acc); transform: rotate(45deg); vertical-align: 0; }
+
+.tv-chart { max-width: 760px; padding: 8px var(--v3pad) 10px; }
+.tv-chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+
+.tv-grid { stroke: var(--rule); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.tv-ax { font: 500 9px/1 var(--mono); font-variant-numeric: tabular-nums; fill: var(--dim); }
+.tv-axl { font: 600 8px/1 var(--cond); letter-spacing: .1em; text-transform: uppercase; fill: var(--dim); }
+.tv-val { font: 600 9.5px/1 var(--mono); font-variant-numeric: tabular-nums; fill: var(--txt2); }
+
+.tv-shape { fill: var(--rule-2); }
+.tv-shape.open { fill-opacity: .5; }
+.tv-med { stroke: var(--txt2); stroke-width: 1.5; }
+.tv-band { fill: var(--rule-2); fill-opacity: .5; }
+.tv-cls { fill: none; stroke: var(--txt2); stroke-width: 1.5; stroke-linejoin: round; }
+.tv-clsdot { fill: var(--txt2); }
+.tv-bar { fill: var(--rule-2); }
+.tv-bar.hi { fill: var(--dim); }
+
+/* this league: a diamond, so it is not told from the field by colour alone */
+.tv-homeline { fill: none; stroke: var(--acc); stroke-width: 1.5; stroke-linejoin: round; }
+.tv-homeline.open { stroke-opacity: .45; }
+.tv-home { fill: var(--acc); stroke: var(--bg); stroke-width: 1.5; }
+.tv-home.open { fill: var(--bg); stroke: var(--acc); }
+.tv-homev {
+  font: 700 11px/1 var(--mono); font-variant-numeric: tabular-nums; fill: var(--acc);
+  stroke: var(--bg); stroke-width: 3px; paint-order: stroke; stroke-linejoin: round;
+}
+.tv-mine { color: var(--acc); }
+
+.tv-verdict {
+  max-width: 760px; margin: 4px var(--v3pad) 14px; padding: 12px 14px;
+  background: var(--band); border-left: 3px solid var(--acc);
+}
+.tv-verdict .l { font: 600 11px/1 var(--cond); letter-spacing: .2em; text-transform: uppercase; color: var(--acc); }
+.tv-verdict p { margin: 8px 0 0; font: 400 13.5px/1.5 var(--sans); color: var(--txt2); text-wrap: pretty; }
+
+.tv-feeds { padding: 18px var(--v3pad) 0; margin-bottom: 18px; }
+.tv-pnote { padding: 8px 10px 10px; margin-top: 0; }

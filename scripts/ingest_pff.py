@@ -48,6 +48,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from ioutil import read_json, read_json_optional
+
 ROOT = Path(__file__).resolve().parent.parent
 PFF_DIR = ROOT / "data" / "pff"
 
@@ -270,20 +272,18 @@ def validate_roles(doc):
 # --------------------------------------------------------------- manifest --
 
 def season_default():
-    """The default league's roster season, same read data-refresh.yml uses."""
-    try:
-        r = json.loads((ROOT / "data" / "leagues.json").read_text(encoding="utf-8"))
-        lg = next(l for l in r["leagues"] if l["key"] == r["default"])
-        return str(lg["rosterSeason"])
-    except Exception:
-        return str(dt.date.today().year)
+    """The default league's roster season, same read data-refresh.yml uses.
+
+    No calendar fallback: the registry is committed, and `today's year` is the
+    WRONG NFL season for the whole of January and February — exports ingested
+    then would have been filed under a season that has not been played."""
+    r = read_json(ROOT / "data" / "leagues.json")
+    lg = next(l for l in r["leagues"] if l["key"] == r["default"])
+    return str(lg["rosterSeason"])
 
 
 def load_manifest(season_dir):
-    p = season_dir / "manifest.json"
-    if p.exists():
-        return json.loads(p.read_text(encoding="utf-8"))
-    return {}
+    return read_json_optional(season_dir / "manifest.json", {})
 
 
 def write_manifest(season_dir, manifest):

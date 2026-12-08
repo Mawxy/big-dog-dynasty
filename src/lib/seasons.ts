@@ -16,7 +16,7 @@ import type { DraftPick, Drafts, Franchise, FranchiseSeason, Franchises } from "
    1. SEASON ROWS, FOR BOTH KEY SCHEMES
    ======================================================================== */
 
-/**
+/*
  * The ROSTER SLOT a franchise held in a season — the join key for
  * matchups.json, bracket.json, drafts.json and odds.json, all of which are
  * keyed "1".."12".
@@ -25,13 +25,8 @@ import type { DraftPick, Drafts, Franchise, FranchiseSeason, Franchises } from "
  * dynasty league and the owner's 18-digit Sleeper user_id in a redraft one. So
  * the key is a usable rid in exactly one of the two leagues, and
  * `Number("1001613650664165376")` silently loses precision in the other. The
- * season row's own `rid` is the answer; the key is only the fallback for site
- * data built before `rid` was written, which is dynasty data by definition.
- *
- * The same expression teamHonors.ts:92 and History.tsx:199 already wrote out.
+ * season row's own `rid` is the answer, always: read `row.rid`, never the key.
  */
-export const ridOf = (key: string, s?: { rid?: number } | null): number =>
-  s?.rid ?? Number(key);
 
 /** one franchise's row for a season, or null */
 export const seasonRowOf = (
@@ -58,7 +53,7 @@ export function seasonRow(
   if (!Number.isFinite(want)) return null;
   for (const [key, f] of Object.entries(fr)) {
     for (const s of f.seasons) {
-      if (s.season === season && ridOf(key, s) === want) return { key, row: s };
+      if (s.season === season && s.rid === want) return { key, row: s };
     }
   }
   return null;

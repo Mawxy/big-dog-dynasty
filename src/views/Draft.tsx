@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import type { DraftPick, Drafts, Franchises, PickBucket, PickValues } from "../lib/types";
 import { useJson } from "../lib/useJson";
-import { fmt, fmtWar, sgn, sgnWar2 as sgnWar, warInk } from "../lib/stats";
+import { fmtWar, sgn, sgnWar2 as sgnWar, warInk } from "../lib/stats";
 import { LEAGUE_TEAMS, rosterSeasonOf } from "../lib/league";
 import { useLeague, useShellPath } from "../lib/context";
 import { useLeagueCaps } from "../lib/caps";
@@ -13,6 +13,7 @@ import PickTable from "../components/PickTable";
 import TScroll from "../components/TScroll";
 import { useMobile } from "../lib/useWidth";
 import { boxStats } from "../components/BoxMarks";
+import { lum, mix } from "../lib/color";
 const ROUNDS = [1, 2, 3, 4];
 const SLOTS = ROUNDS.flatMap(rd =>
   Array.from({ length: LEAGUE_TEAMS }, (_, i) => `${rd}.${String(i + 1).padStart(2, "0")}`));
@@ -37,20 +38,6 @@ function med(a: (number | null)[]): number | null {
   if (!s.length) return null;
   const m = s.length >> 1;
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
-}
-
-function mix(a: string, b: string, t: number): string {
-  t = Math.max(0, Math.min(1, t));
-  const p = (h: string) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
-  const [r1, g1, b1] = p(a), [r2, g2, b2] = p(b);
-  const h = (v: number) => Math.round(v).toString(16).padStart(2, "0");
-  return "#" + h(r1 + (r2 - r1) * t) + h(g1 + (g2 - g1) * t) + h(b1 + (b2 - b1) * t);
-}
-/** relative luminance, for picking ink off the cell's own color */
-function lum(hex: string): number {
-  const c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
-    .map(v => v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
-  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 }
 
 /** a rookie pick from THIS league, deduped, with the franchise that drafted it */

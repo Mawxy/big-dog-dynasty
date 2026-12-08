@@ -59,7 +59,7 @@ src/ (Vite + React 18 + TypeScript) reads data/**/*.json ─► GitHub Pages
 |---|---|---|---|
 | `data-refresh.yml` | daily 06:17 | tests → pull both leagues → WAR → build (the second league is validated on its own, and restored if it fails) → every model step → validate | `data/leagues/**`, `data/leagues.json`, `data/values.json`, `nfl_history/features_*.csv` → deploy |
 | `values-refresh.yml` | daily 11:23 | KTC + FantasyCalc + FantasyPros ECR, Bridge B | `data/values*.json`, `data/ecr.json`, `data/leagues/*/value_bridge.json` → deploy |
-| `players-refresh.yml` | Wednesdays 05:38 | the ~19 MB Sleeper player map into the Actions cache, the nflverse → ESPN id join, the weekly defense grid | `data/espn_ids.json`, `data/leagues/*/*/defense_vs_position.json` |
+| `players-refresh.yml` | Wednesdays 05:38 | the nflverse → ESPN id join (on the shared daily player map), the weekly defense grid | `data/espn_ids.json`, `data/leagues/*/*/defense_vs_position.json` |
 | `proj-snapshots.yml` | every 2 h at :53, plus pre-kickoff reads at :41 (Sun, Mon, Thu) | re-reads the live week's Sleeper projections; each player freezes at his own kickoff | `data/leagues/*/*/proj_history.json`, `proj_history_meta.json` |
 | `deploy.yml` | push to `main` (minus files the site never fetches), manual, or called | typecheck → build → copy `data/` minus pipeline-only files → Pages | nothing |
 | `tests.yml` | push to `main`, PRs | Python invariants (5 expected skips) + `tsc` + `npm test` | nothing |

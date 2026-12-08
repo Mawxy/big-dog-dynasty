@@ -1,9 +1,9 @@
 import { useMemo, useState, type ReactNode } from "react";
-import type { Franchises, FranchiseTx, Trade, TradesPayload } from "../lib/types";
+import type { Franchises, FranchiseTx, Trade, TradesFile } from "../lib/types";
 import { useJson } from "../lib/useJson";
 import { useLeagueCaps } from "../lib/caps";
-import { ridOf, seasonRowOf } from "../lib/seasons";
-import { readTrades, tradeWhen } from "../lib/trades";
+import { seasonRowOf } from "../lib/seasons";
+import { tradeWhen } from "../lib/trades";
 import { RouteLink } from "../components/RouteLink";
 import { MOVE_LABEL, useActivity, type ActMove } from "./model";
 import { Band, fmtWar, useBetaPath } from "./ui";
@@ -52,15 +52,18 @@ const DASH = <span className="lgx-nul">—</span>;
 function txTrades(fr: Franchises | null | undefined, since: number): Trade[] {
   if (!fr) return [];
   const byTs = new Map<number, Trade>();
-  for (const [key, f] of Object.entries(fr)) {
+  for (const f of Object.values(fr)) {
     for (const tx of f.tx) {
       if (tx.type !== "trade" || tx.ts < since) continue;
+      // a franchise's own log only holds seasons it has a row for, and the
+      // row is what names the roster slot the deal was made from
       const row = seasonRowOf(f, tx.season);
+      if (!row) continue;
       const deal: Trade = byTs.get(tx.ts)
         ?? { ts: tx.ts, season: tx.season, week: tx.week, sides: [] };
       deal.sides.push({
-        rid: ridOf(key, row),
-        team: row?.name ?? f.seasons[f.seasons.length - 1]?.name ?? "—",
+        rid: row.rid,
+        team: row.name,
         /* The log names assets in PROSE — "Ja'Marr Chase", never a pid — so
            they are labels and nothing more: no pid to link, no WAR to claim.
            Zero is the only honest realized figure for a deal made this week
@@ -91,7 +94,7 @@ export function useMoved(rid?: number | null, fkey?: string | null) {
   const caps = useLeagueCaps();
   // requested only where the pipeline writes one — see `txTrades` for what
   // stands in where it does not
-  const tradesFile = useJson<TradesPayload>(caps.trades ? "trades.json" : null).data;
+  const tradesFile = useJson<TradesFile>(caps.trades ? "trades.json" : null).data;
   const fr = useJson<Franchises>("franchises.json").data;
   /* The window is a span of TIME and useActivity's argument is a row count, so
      it is asked for far more rows than it will show and then filtered by
@@ -103,7 +106,7 @@ export function useMoved(rid?: number | null, fkey?: string | null) {
   const since = useMemo(() => Date.now() - WINDOW_DAYS * 86400000, []);
   const trades = useMemo<Trade[]>(
     () => (caps.trades
-      ? (tradesFile ? readTrades(tradesFile).trades : [])
+      ? (tradesFile ? tradesFile.trades : [])
       : txTrades(fr, since)),
     [caps.trades, tradesFile, fr, since]);
 

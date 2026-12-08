@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import type { BracketFile, EloFile, Franchises, Matchups, Team, Weekly } from "../../lib/types";
-import { indexKey, jl } from "../../lib/data";
+import { indexKey, jl, orAbsent } from "../../lib/data";
 import { useJson } from "../../lib/useJson";
 import { useSettledSeasons } from "../../lib/caps";
 import { useLeague } from "../../lib/context";
@@ -115,11 +115,12 @@ function loadSeason(season: string): Promise<TeamSeason[]> {
     const [teams, mw, weekly, br, fr] = await Promise.all([
       jl<Team[]>(`${season}/teams.json`),
       jl<Matchups>(`${season}/matchups.json`),
-      jl<Weekly>(`${season}/weekly.json`).catch(() => ({} as Weekly)),
-      jl<BracketFile>(`${season}/bracket.json`).catch(() => null),
-      jl<Franchises>("franchises.json").catch(() => null),
+      jl<Weekly>(`${season}/weekly.json`),
+      // the season in progress has no bracket yet — the one tolerated absence
+      orAbsent(jl<BracketFile>(`${season}/bracket.json`), null),
+      jl<Franchises>("franchises.json"),
     ]);
-    const ps = mw.playoff_start || 15;
+    const ps = mw.playoff_start;
     const war = new Map<string, number>();
     for (const [pid, rows] of Object.entries(weekly))
       for (const r of rows) war.set(`${pid}|${r[0]}`, r[5]);
@@ -158,9 +159,9 @@ function loadSeason(season: string): Promise<TeamSeason[]> {
         reg.pf += pts; reg.pa += oppPts!; reg.scores.push(pts);
         const m = med.get(wk);
         if (m != null) { if (pts > m) reg.medW++; else if (pts < m) reg.medL++; else reg.medT++; }
-        const starters = (e[4] ?? []).filter(p => p && p !== "0");
+        const starters = e[4].filter(p => p && p !== "0");
         for (const p of starters) reg.war! += war.get(`${p}|${wk}`) ?? 0;
-        for (const p of e[5] ?? []) if (p && p !== "0" && !starters.includes(p))
+        for (const p of e[5]) if (p && p !== "0" && !starters.includes(p))
           reg.bench! += war.get(`${p}|${wk}`) ?? 0;
         reg.weeks.push({ wk, pts, opp, oppPts, res });
       }
@@ -191,8 +192,8 @@ function loadSeason(season: string): Promise<TeamSeason[]> {
         }
         if (!mine.length && !post.byes) post = null;
       }
-      const fkey = t.fkey ?? String(rid);
-      reg.maxw = fr?.[fkey]?.seasons.find(x => x.season === season)?.max_war ?? null;
+      const fkey = t.fkey;
+      reg.maxw = fr[fkey]?.seasons.find(x => x.season === season)?.max_war ?? null;
       return {
         season, rid, fkey, team: t.team, manager: t.manager,
         reg, post, bracket: played.length > 0,

@@ -177,11 +177,8 @@ export default function More() {
   // those has no file to ask for
   const insights = useJson<Insights>(caps.projections ? "insights.json" : null).data;
 
-  /* HOW MANY PLAYERS THE TWO INDICES PRICE. Read from index_models.json rather
-     than through `useDvi`/`useCvi`, for two reasons: the app's model provider
-     has already fetched that file (so this figure costs no request), and those
-     hooks also pull dvi.json and cvi.json as pre-matrix fallbacks, which this
-     row does not need. The two counts are equal by construction — one file
+  /* HOW MANY PLAYERS THE TWO INDICES PRICE. Read straight off
+     index_models.json: the two counts are equal by construction — one file
      publishes both indices for every player it covers — and that is the truth
      the rows should tell, not a difference invented to make them look
      distinct. */
@@ -365,13 +362,12 @@ export default function More() {
         <Row onTap={() => setOpenModel(v => !v)} expanded={openModel}
           name="Projection model"
           sub="Drives DVI, CVI and projected WAR everywhere at once"
-          state={model.available ? curveLabel(model.curve) : "default"} acc />
+          state={caps.indices ? curveLabel(model.curve) : "Not published"} acc />
         {openModel && (
           <div className="mox-body">
-            {!model.available && (
+            {!caps.indices && (
               <div className="tnote mox-note">
-                This deploy's data predates the six-curve matrix, so there is one curve to
-                choose from.
+                This league has no projection indices, so there is no model to choose.
               </div>
             )}
             {MATRIX_CURVES.map(c => {
@@ -379,7 +375,7 @@ export default function More() {
               const on = c === model.curve;
               return (
                 <Row key={c} className={on ? "mox-on" : ""} pressed={on}
-                  onTap={() => model.setCurve(c)} disabled={!model.available}
+                  onTap={() => model.setCurve(c)} disabled={!caps.indices}
                   title={`${MODEL_NOTE[m]} ${STREAM_NOTE[s]}`}
                   name={curveLabel(c)} state={on ? "In use" : ""} />
               );

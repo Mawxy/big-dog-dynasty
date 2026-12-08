@@ -55,3 +55,15 @@ def tep_class(league):
     if bonus > 0:
         return "tep"
     return ""
+
+
+# Sleeper transaction_ids are snowflakes: created_ms = (tid >> 22) + this epoch.
+# Fitted, not documented by Sleeper: against Big Dog's own dumps, 1,759 pairs,
+# max error 1 ms. Shared by dynasty_movers (the 7-day window) and the trades
+# crawl (its retention cut), which must agree on when a trade happened.
+SNOWFLAKE_EPOCH_MS = 1454362509301
+
+
+def tid_ts(tid):
+    """Unix seconds at which a Sleeper transaction was created."""
+    return ((int(tid) >> 22) + SNOWFLAKE_EPOCH_MS) / 1000.0

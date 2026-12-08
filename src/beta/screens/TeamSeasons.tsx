@@ -5,7 +5,7 @@ import { useLeague } from "../../lib/context";
 import { useMobile } from "../../lib/useWidth";
 import { fmt, ord } from "../../lib/stats";
 import { pInfo } from "../../lib/league";
-import { ridOf, seasonRowOf, settledSeasons } from "../../lib/seasons";
+import { seasonRowOf, settledSeasons } from "../../lib/seasons";
 import TeamHonorMarks from "../../components/TeamHonorMarks";
 import { teamHonorTotals, type TeamHonorKey } from "../../lib/teamHonors";
 import { Band, IdCell, NUL, sgnWar, TapRow, useBetaPath } from "../ui";
@@ -152,7 +152,7 @@ export default function TeamSeasons({ fkey, rid, fr, honors, rosterSeason }: {
                 {on && (
                   <tr className="tms-drawrow">
                     <td colSpan={span}>
-                      <SeasonWeeks season={s.season} rid={s.rid ?? rid} fr={fr} />
+                      <SeasonWeeks season={s.season} rid={s.rid} fr={fr} />
                     </td>
                   </tr>
                 )}
@@ -237,7 +237,6 @@ function SeasonWeeks({ season, rid, fr }: { season: string; rid: number; fr: Fra
      season's postseason hasn't been decided for anybody. */
   const bracket = useJson<BracketFile>(`${season}/bracket.json`).data;
   const mw = mwQ.data;
-  const ps = mw?.playoff_start || 15;
   const missed = useMemo(() => {
     const w = bracket?.winners ?? [];
     if (!w.some(g => g.t1 != null || g.t2 != null)) return false;
@@ -253,9 +252,9 @@ function SeasonWeeks({ season, rid, fr }: { season: string; rid: number; fr: Fra
    *  drawer, to answer a question with one table behind it. */
   const nameBySlot = useMemo(() => {
     const m = new Map<number, string>();
-    for (const [k, f] of Object.entries(fr ?? {})) {
+    for (const f of Object.values(fr ?? {})) {
       const s = seasonRowOf(f, season);
-      if (s) m.set(ridOf(k, s), s.name);
+      if (s) m.set(s.rid, s.name);
     }
     return m;
   }, [fr, season]);
@@ -269,7 +268,7 @@ function SeasonWeeks({ season, rid, fr }: { season: string; rid: number; fr: Fra
       const wk = e[0];
       // the top starter by points, where the week is scored player by player
       let top: { pid: string; pts: number } | null = null;
-      for (const pid of e[4] ?? []) {
+      for (const pid of e[4]) {
         const w = weekly?.[pid]?.find(x => x[0] === wk);
         if (w && (!top || w[1] > top.pts)) top = { pid, pts: w[1] };
       }
@@ -283,6 +282,7 @@ function SeasonWeeks({ season, rid, fr }: { season: string; rid: number; fr: Fra
   if (!mw) return <div className="tms-draw"><div className="empty">Loading…</div></div>;
   if (!rows.length && !upcoming.length) return <div className="tms-draw"><div className="empty">No week of {season} on file for this franchise.</div></div>;
 
+  const ps = mw.playoff_start;
   const wins = rows.filter(r => r.oppPts != null && r.pts > r.oppPts && r.wk < ps).length;
   const losses = rows.filter(r => r.oppPts != null && r.pts < r.oppPts && r.wk < ps).length;
   const reg = rows.filter(r => r.wk < ps);

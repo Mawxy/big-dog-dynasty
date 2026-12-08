@@ -23,7 +23,7 @@ import argparse, gzip, json, re, time, urllib.error, urllib.request
 from datetime import date as _dt_date, timedelta as _dt_td
 from pathlib import Path
 
-from ioutil import atomic_write
+from ioutil import atomic_write, read_json, read_json_optional
 from leaguepaths import DataDir
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -512,16 +512,15 @@ def main():
     ap.add_argument("--players", default=str(DATA / "players_min.json"))
     ap.add_argument("--out", default=str(DATA / "values.json"))
     args = ap.parse_args()
-    players = json.loads(Path(args.players).read_text(encoding="utf-8"))
+    players = read_json(args.players)
     out_path = Path(args.out)
-    prev, prev_picks = {}, {}
-    if out_path.exists():
-        try:
-            prev_all = json.loads(out_path.read_text(encoding="utf-8"))
-            prev = prev_all.get("players", {})
-            prev_picks = prev_all.get("picks", {})
-        except Exception:
-            pass
+    # Yesterday's file is what a source that fails today is carried forward
+    # from. No file is a first run; a file that does not parse is NOT — it used
+    # to be swallowed here, and then one failed source that day had nothing to
+    # carry and its prices simply left the site.
+    prev_all = read_json_optional(out_path, {})
+    prev = prev_all.get("players", {})
+    prev_picks = prev_all.get("picks", {})
     vals, picks, ok, fresh = {}, {}, [], set()
     for name, key, fn in (("FantasyCalc", "fc", fetch_fantasycalc),
                           ("KeepTradeCut", "ktc", lambda v, p: fetch_ktc(v, p, players))):
@@ -558,12 +557,11 @@ def main():
     # drift). Native trends (KTC 7-day, FC 30-day) remain as labeled
     # fallbacks until a week of history exists.
     hist_path = out_path.parent / "values_history.json"
-    hist = {}
-    if hist_path.exists():
-        try:
-            hist = json.loads(hist_path.read_text(encoding="utf-8"))
-        except Exception:
-            pass
+    # Missing is the only empty start. This file is rewritten whole further
+    # down, so a copy that failed to parse and was read as {} got replaced by
+    # today's rows alone: 45 days of price history gone in one run, with the
+    # age-out skipped as well because `have_history` went False.
+    hist = read_json_optional(hist_path, {})
     today = _dt_date.today().isoformat()
     # read before update_history adds today's rows: with no history on disk the age
     # of every carried price is unknown, not old

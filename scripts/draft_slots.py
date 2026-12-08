@@ -12,8 +12,9 @@ originally owned but dealt away). Keep it in one place so the two can't drift.
 slot_of: {season: {roster_id: draft_slot}}
 sel_at:  {(season, round, draft_slot): pick record}
 """
-import json
 from pathlib import Path
+
+from ioutil import read_json_optional
 
 # 2023 roster 9 has owner_id = null (the seat was vacant that year, later taken
 # over as PicklesPapa), so it never appears in draft_order. Slot 4 is confirmed
@@ -22,11 +23,7 @@ from pathlib import Path
 SLOT_FIX = {(2023, 9): 4}
 
 
-def _load(p: Path):
-    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
-
-
-def build_slot_maps(seasons, raw: Path, load=_load, warn=print):
+def build_slot_maps(seasons, raw: Path, load=read_json_optional, warn=print):
     """Return (slot_of, sel_at). `seasons` is an iterable of int seasons."""
     slot_of, sel_at = {}, {}
     for s in seasons:

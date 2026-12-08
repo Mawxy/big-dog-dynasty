@@ -56,11 +56,11 @@ Output: data/trades.json — newest first.
 
 Usage: python scripts/trade_analysis.py
 """
-import argparse, datetime, json, re, sys, time
+import argparse, datetime, re, sys, time
 from pathlib import Path
 import inseason
 from curves import DEFAULT_CURVE, curve_paths
-from ioutil import write_json
+from ioutil import read_json, read_json_optional, write_json
 from ktc_cols import ktc_of, league_tep, tep_ratio
 from leaguepaths import DataDir
 
@@ -90,17 +90,17 @@ def _curve_paths(data_dir):
         return {}
 
 
-def projected_slots(data_dir, load):
+def projected_slots(data_dir):
     """roster_id -> (projected draft slot, tier) for every franchise, off the
     projected year-one lineup WAR of the CURRENT rosters (Max, 2026-09-02).
     The worst projected team picks first. Mirrors src/beta/model.ts
     usePickTiers, which the site uses for the same figure; the two must agree
     or a pick prices differently on the ledger and in the machine."""
-    projf = load(data_dir / "projections.json") or {}
-    meta = load(data_dir / "meta.json") or {}
+    projf = read_json(data_dir / "projections.json")
+    meta = read_json(data_dir / "meta.json")
     season = str((projf.get("meta") or {}).get("roster_season")
                  or meta.get("rosterSeason") or "")
-    teams = (load(data_dir / season / "teams.json") or []) if season else []
+    teams = (read_json_optional(data_dir / season / "teams.json") or []) if season else []
     slots = meta.get("rosterPositions") or []
     if not teams or not slots:
         return {}
@@ -175,10 +175,6 @@ def final_standing(rows):
 # shared with draft_analysis.py.
 
 
-def load(p):
-    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
-
-
 # ---- the tier AT THE TIME OF THE TRADE (Max, 2026-09-02) -------------------
 # "A projected mid first should be priced as such": the ledger's THEN end
 # prices a pick where it looked like landing on the day of the deal, and the
@@ -246,9 +242,15 @@ def main():
     args = ap.parse_args()
     delta = args.delta
 
-    meta = load(DATA / "meta.json")
+    # STRICT READS. Everything read with read_json below is either committed or
+    # written by an earlier fail-hard step of data-refresh.yml (build_site_data:
+    # meta.json and every season's teams / weekly / matchups; project_war:
+    # projections.json; pick_value: pick_values.json; values.json is committed).
+    # They used to fall to {} / [] when missing, which priced the unrealized
+    # side of every trade at zero and published the ledger anyway.
+    meta = read_json(DATA / "meta.json")
     seasons = [int(s) for s in meta["seasons"]]
-    players = load(RAW / "players.json")
+    players = read_json_optional(RAW / "players.json")
     if players is None:
         # sleeper_data/ is gitignored and often absent locally — running
         # without it would overwrite committed trades.json with a gutted one
@@ -260,13 +262,13 @@ def main():
     # asset ALSO carries what it's still expected to produce for the team that
     # holds it: composite projections for players, slot expectations for picks
     # that haven't been drafted yet.
-    projf = load(DATA / "projections.json") or {}
+    projf = read_json(DATA / "projections.json")
     proj_season = int((projf.get("meta") or {}).get("roster_season") or max(seasons))
     # the default curve's 3-year path (2026-10-07; was projections.json's
     # `composite`, i.e. the points-first model from 2026-09-11)
     comp = {pid: c["path"] for pid, c in _curve_paths(DATA).items()}
 
-    pv = load(DATA / "pick_values.json") or {}
+    pv = read_json(DATA / "pick_values.json")
     pv_years = sorted(int(y) for y in ((pv.get("meta") or {}).get("years_published") or []))
     # future picks have no draft slot yet, so a round is worth its slot average
     round_exp = {}
@@ -278,11 +280,11 @@ def main():
     # who holds what right now — unrealized value only counts for the team
     # that still has the asset, mirroring the one-hop realized rule
     held = {t["roster_id"]: set(t["players"] or [])
-            for t in (load(DATA / str(proj_season) / "teams.json") or [])}
+            for t in (read_json_optional(DATA / str(proj_season) / "teams.json") or [])}
 
     # every season's matchups, loaded once: the played-week count that prorates
     # the live season below, and the standings `standing_tier` reads further on
-    mw_all = {s: (load(DATA / str(s) / "matchups.json") or {}) for s in seasons}
+    mw_all = {s: read_json(DATA / str(s) / "matchups.json") for s in seasons}
     # THE LIVE SEASON IS COUNTED ONCE — see METHODOLOGY at the top of the file.
     # comp[0] is a full 13-game projection for proj_season; `war` already holds
     # the weeks of it that have been played, so only the remainder is "future".
@@ -311,13 +313,13 @@ def main():
     # team names + per-(season, roster, player) weekly WAR while starting
     tname, war_wk = {}, {}
     for s in seasons:
-        tname[s] = {t["roster_id"]: t["team"] for t in (load(DATA / str(s) / "teams.json") or [])}
-        weekly = load(DATA / str(s) / "weekly.json") or {}
+        tname[s] = {t["roster_id"]: t["team"] for t in read_json(DATA / str(s) / "teams.json")}
+        weekly = read_json(DATA / str(s) / "weekly.json")
         widx = {}
         for pid, rows in weekly.items():
             for w in rows:
                 widx[(pid, w[0])] = w[5]
-        mw = (load(DATA / str(s) / "matchups.json") or {}).get("teams", {})
+        mw = mw_all[s].get("teams", {})
         for rid_str, ents in mw.items():
             for e in ents:
                 for pid in e[4]:
@@ -334,7 +336,7 @@ def main():
         if not tdir.exists():
             continue
         for tf in sorted(tdir.glob("week_*.json")):
-            for tx in (load(tf) or []):
+            for tx in (read_json_optional(tf) or []):
                 if tx.get("status") != "complete":
                     continue
                 wk = tx.get("leg", 0)
@@ -366,7 +368,7 @@ def main():
 
     # draft slot ownership + the selection made at each (round, slot).
     # Shared with draft_analysis.py — see scripts/draft_slots.py.
-    slot_of, sel_at = build_slot_maps(seasons, RAW, load=load)
+    slot_of, sel_at = build_slot_maps(seasons, RAW)
     # seasons whose rookie draft has actually happened (has selections). A pick
     # for a season NOT in here hasn't been drafted yet — it carries future
     # value, it is not an "unused" slot. `ps > max(seasons)` mislabeled every
@@ -374,7 +376,7 @@ def main():
     drafted_seasons = {k[0] for k in sel_at}
     # where each franchise's OWN picks project to land, for the picks that
     # have not been drafted yet; a drafted pick's tier is its actual slot's
-    proj_slot = projected_slots(DATA, load)
+    proj_slot = projected_slots(DATA)
     # the league's own size, not a constant: `tier_of_slot` cuts a round into
     # thirds and a 10- or 14-team league cuts differently. teams.json for the
     # roster season is the league roll; the projected-slot table is the same
@@ -391,7 +393,7 @@ def main():
     # offseason fallback. See the note above that function for the whole rule.
     final_std = {}
     for s in seasons:
-        rows = load(DATA / str(s) / "teams.json") or []
+        rows = read_json(DATA / str(s) / "teams.json")
         if rows and any(t.get("wins") or t.get("losses") for t in rows):
             final_std[s] = final_standing(rows)
 
@@ -401,7 +403,7 @@ def main():
         if not tdir.exists():
             continue
         for tf in sorted(tdir.glob("week_*.json")):
-            for tx in (load(tf) or []):
+            for tx in (read_json_optional(tf) or []):
                 if tx.get("type") != "trade" or tx.get("status") != "complete":
                     continue
                 wk, ts = tx.get("leg", 0), tx.get("created", 0)
@@ -469,9 +471,9 @@ def main():
     # unknown reads as "—", never as a fake number).
     SNAP_MAX_AGE_DAYS = 14
     snap_path = DATA / "trade_snapshots.json"
-    snaps = load(snap_path) or {}
-    values_file = load(ROOT / "data" / "values.json") or {}
-    valsg = values_file.get("players", {})
+    snaps = read_json_optional(snap_path) or {}
+    values_file = read_json(ROOT / "data" / "values.json")
+    valsg = values_file["players"]
     # THE LEAGUE'S KTC COLUMN (2026-10-07): players price on ktc_of(row,
     # meta.tep), the column the site prints, at both ends of then -> now. The
     # history records BASE KTC only, so a history row is scaled by today's
@@ -480,8 +482,8 @@ def main():
     tep = league_tep(DATA)
     # deep backfill (years, static) under the nightly rolling window — merged
     # per-field, nightly rows winning where both price a date
-    hist = load(ROOT / "data" / "values_history_deep.json") or {}
-    for k, rows in (load(ROOT / "data" / "values_history.json") or {}).items():
+    hist = read_json_optional(ROOT / "data" / "values_history_deep.json") or {}
+    for k, rows in (read_json_optional(ROOT / "data" / "values_history.json") or {}).items():
         base = {r[0]: r for r in hist.get(k, [])}
         for r in rows:
             row = base.setdefault(r[0], [r[0], None, None])
@@ -613,7 +615,7 @@ def main():
     # earlier). Seasons the pick history doesn't reach stay em-dashed.
     draft_day = {}
     for s in seasons:
-        starts = [d.get("start_time") for d in (load(RAW / str(s) / "drafts.json") or [])
+        starts = [d.get("start_time") for d in (read_json_optional(RAW / str(s) / "drafts.json") or [])
                   if d.get("start_time") and d.get("status") == "complete"]
         if starts:
             draft_day[s] = datetime.date.fromtimestamp(max(starts) / 1000).isoformat()
@@ -743,7 +745,7 @@ def main():
     print(f"trade snapshots: {len(snaps)} frozen, {n_new} new this run")
 
     trades.sort(key=lambda t: -t["ts"])
-    prev = load(DATA / "trades.json")
+    prev = read_json_optional(DATA / "trades.json")
     if not trades and prev and prev.get("trades"):
         sys.exit(f"built 0 trades but {DATA / 'trades.json'} holds "
                  f"{len(prev['trades'])} — transaction dumps missing? "

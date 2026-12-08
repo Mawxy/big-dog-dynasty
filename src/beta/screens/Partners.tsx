@@ -1,6 +1,6 @@
 import { Fragment, useMemo, useState } from "react";
 import type {
-  Franchises, ProjectionsFile, Team, Trade as TradeT, TradesPayload,
+  Franchises, MatrixFile, Team, Trade as TradeT, TradesFile,
 } from "../../lib/types";
 import { useJson } from "../../lib/useJson";
 import { useLeague } from "../../lib/context";
@@ -12,7 +12,6 @@ import {
   AGING_FROM, TIER_N, leagueNeeds, rosterShapes, type IndexEntry, type NeedSeat, type PosGroup, type TeamNeeds,
 } from "../../lib/rosterModel";
 import { fmt, ord } from "../../lib/stats";
-import { readTrades } from "../../lib/trades";
 import { RouteLink } from "../../components/RouteLink";
 import {
   Band, DataError, fmtWar, NUL, sgnWar, sortBy, TapRow, Th, useBetaPath, useSort,
@@ -140,14 +139,14 @@ export default function Partners() {
   const caps = useLeagueCaps();
   const betaPath = useBetaPath();
   const identity = useIdentity();
-  const file = useJson<TradesPayload>("trades.json");
+  const file = useJson<TradesFile>("trades.json");
   const frQ = useJson<Franchises>("franchises.json");
   const teams = useJson<Team[]>(`${rosterSeasonOf(league)}/teams.json`).data;
   const played = usePlayed();
-  const trades = useMemo(() => (file.data ? readTrades(file.data).trades : null), [file.data]);
+  const trades = useMemo(() => (file.data ? file.data.trades : null), [file.data]);
   const fr = frQ.data;
   // the Strengths population, as the team page loads it
-  const proj = useJson<ProjectionsFile>(caps.projections ? "projections.json" : null).data;
+  const proj = useJson<MatrixFile>(caps.projections ? "projections_matrix.json" : null).data;
   const dvi = useDvi();
   const cvi = useCvi();
 
@@ -164,7 +163,7 @@ export default function Partners() {
     const shapes = rosterShapes(proj.players, teams,
       { cvi: flatCvi, dvi: flatDvi }, lineupOf(meta));
     const age = new Map(proj.players.map(p => [p.pid, p.age]));
-    const byRid = leagueNeeds(shapes, "cvi", pid => age.get(pid));
+    const byRid = leagueNeeds(shapes, "cvi", pid => age.get(pid) ?? undefined);
     const m = new Map<string, TeamNeeds>();
     for (const t of teams) {
       const nd = byRid.get(t.roster_id);

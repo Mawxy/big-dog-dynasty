@@ -40,16 +40,7 @@ Two sources, because the committed league tree carries the fact twice:
 The bracket file is the primary read; franchises.json covers a season whose
 bracket was never committed (the redraft league writes one only from 2023 on).
 """
-import json
-from pathlib import Path
-
-
-def _load(path):
-    """Parsed JSON, or None for absent/unreadable/unparseable."""
-    try:
-        return json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
+from ioutil import read_json_optional as _load   # absent -> None; corrupt raises
 
 
 def league_seasons(data_dir):

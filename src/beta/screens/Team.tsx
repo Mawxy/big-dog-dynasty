@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import type {
-  Absences, EloFile, Franchises, Insights, Matchups, PicksOwned, ProjectionsFile, SummaryRow,
+  Absences, EloFile, Franchises, Insights, Matchups, MatrixFile, PicksOwned, SummaryRow,
   Team as TeamT, Values, Weekly,
 } from "../../lib/types";
 import { useMobile } from "../../lib/useWidth";
@@ -18,7 +18,7 @@ import { useLeague } from "../../lib/context";
 import { useCvi, useDvi, useOutlook1, usePaceWar1 } from "../../lib/useIndices";
 import { useIdentity } from "../../lib/identity";
 import { fmt, ord, sgn, WAR_DP } from "../../lib/stats";
-import { isSeasonSettled, ridOf, seasonRowOf } from "../../lib/seasons";
+import { isSeasonSettled, seasonRowOf } from "../../lib/seasons";
 import {
   POS_CHIPS, POS_COLOR, SLOT_LABEL, lineupOf, optimalLineup, rosterSeasonOf,
 } from "../../lib/league";
@@ -219,10 +219,10 @@ export default function Team() {
   const owned = useJson<PicksOwned>(caps.picks ? "picks_owned.json" : null).data;
   const vals = useJson<Values>(caps.market ? "data/values.json" : null, "globalDaily").data;
   // the strengths grids' population: rosterShapes seats every projected player
-  // on every roster, so it needs the projection file the classic board's
-  // TeamStrengths reads for the same purpose
-  const proj = useJson<ProjectionsFile>(
-    caps.projections ? "projections.json" : null).data;
+  // on every roster. The matrix lists exactly that population and the outlook
+  // hooks below already hold it, so this is no second download.
+  const proj = useJson<MatrixFile>(
+    caps.projections ? "projections_matrix.json" : null).data;
   const dvi = useDvi();
   const cvi = useCvi();
   // WAR PACE (Max, 2026-10-07): the same per-player figure as the Teams board,
@@ -249,11 +249,12 @@ export default function Team() {
   /* THE STATS LENS'S SEASON: the newest one with games in it. In season that
      is the roster season; between the title game and week 1 it is the season
      just finished, which is the one a reader asking "how did he do" means. */
-  const statsSeason = past ? viewSeason : meta.latest ?? rosterSeason;
+  const statsSeason = past ? viewSeason : meta.latest;
   /** a past season has one lens: there is no index for a year already played */
   const lensEff: Lens = past ? "stats" : lens;
   const sumQ = useJson<SummaryRow[]>(`${statsSeason}/summary.json`);
-  const mwStats = useJson<Matchups>(`${statsSeason}/matchups.json`).data;
+  const mwStatsQ = useJson<Matchups>(`${statsSeason}/matchups.json`);
+  const mwStats = mwStatsQ.data;
 
   /* THE ROW IS THE DRAWER, THE NAME IS THE LINK (Max, 2026-11-12) — the
      Players board's split, on the roster. A tap on a player's row opens that
@@ -326,9 +327,9 @@ export default function Team() {
   const team = teams?.find(t => t.roster_id === rid) ?? null;
   /** the franchise key, which is what joins a franchise to its own past
    *  seasons: the roster slot is only stable in a dynasty league */
-  const fkeyNow = team ? String(team.fkey ?? rid) : null;
+  const fkeyNow = team ? team.fkey : null;
   const pastTeam = past
-    ? pastTeamsQ.data?.find(t => String(t.fkey ?? t.roster_id) === fkeyNow) ?? null
+    ? pastTeamsQ.data?.find(t => t.fkey === fkeyNow) ?? null
     : null;
   /** whose players the roster bands list: today's roster, or that season's */
   const rosterTeam = past ? pastTeam : team;
@@ -352,19 +353,20 @@ export default function Team() {
        summary.json: [pid, pos, gp, pts, ppg, WAA, WAR, …]. Starts are this
        franchise's, counted off the lineups it actually set in the regular
        season — the roster slot it held THAT season, which in a redraft league
-       is not always today's `rid` (lib/seasons.ridOf). */
+       is not always today's `rid` (lib/seasons). Null where the franchise has
+       no row for that season: it started nobody. */
     const sumBy = new Map((sumQ.data ?? []).map(r => [r[0], r] as const));
     const statsRid = past
       ? rt.roster_id
       : statsSeason === rosterSeason
         ? rid
-        : ridOf(fkeyNow, seasonRowOf(fr?.[fkeyNow], statsSeason));
+        : seasonRowOf(fr?.[fkeyNow], statsSeason)?.rid ?? null;
     const starts = new Map<string, number>();
     if (mwStats && statsRid != null) {
-      const ps = mwStats.playoff_start || 15;
+      const ps = mwStats.playoff_start;
       for (const e of mwStats.teams[String(statsRid)] ?? []) {
         if (e[0] >= ps) continue;                     // regular season only
-        for (const pid of e[4] ?? []) {
+        for (const pid of e[4]) {
           // Sleeper writes "0" into a lineup slot nobody filled
           if (pid && pid !== "0") starts.set(pid, (starts.get(pid) ?? 0) + 1);
         }
@@ -550,7 +552,7 @@ export default function Team() {
 
     // capacities are league settings, read from the league's own files
     const benchSlots = lineup.filter(s => s === "BN").length;
-    const taxiSlots = meta.taxiSlots ?? lineup.filter(s => s === "TAXI").length;
+    const taxiSlots = meta.taxiSlots;
     const onIr = past ? 0 : rt.players.filter(pid => ir.has(pid)).length;
 
     /* ---- DRAFT CAPITAL ---------------------------------------------------
@@ -746,7 +748,7 @@ export default function Team() {
      empty, and the honors and the seasons table two sections below — which
      already used the key — disagreed with both. One expression, used
      everywhere on the screen. */
-  const fkey = String(team.fkey ?? rid);
+  const fkey = team.fkey;
   const franchise = fr?.[fkey];
   /** this franchise's row for the season on screen */
   const viewRow = seasonRowOf(franchise, viewSeason);
@@ -870,9 +872,9 @@ export default function Team() {
             !past && String(statsSeason) === String(rosterSeason) ? team?.team : null),
           marks: marks?.length ? honorTotals([{ season: statsSeason, keys: marks }]) : undefined,
         }}
-        weekly={wkQ.data?.[r.pid] ?? null} loading={wkQ.loading}
+        weekly={wkQ.data?.[r.pid] ?? null} loading={wkQ.loading || mwStatsQ.loading}
         absent={absQ.data?.[r.pid]}
-        playoffStart={mwStats?.playoff_start ?? 15} />
+        playoffStart={mwStats?.playoff_start ?? null} />
     );
   };
 

@@ -20,25 +20,27 @@ export function weekRows(mw: Matchups | null | undefined, wk: number): WeekRow[]
   const rows: WeekRow[] = [];
   for (const [rid, list] of Object.entries(mw?.teams ?? {})) {
     const e = list.find(x => x[0] === wk);
-    if (e) rows.push({ rid: Number(rid), pts: e[1], opp: e[2], oppPts: e[3], starters: e[4] ?? [], bench: e[5] ?? [] });
+    if (e) rows.push({ rid: Number(rid), pts: e[1], opp: e[2], oppPts: e[3], starters: e[4], bench: e[5] });
   }
   return rows;
 }
 
 /** the regular-season weeks with at least one scored entry, ascending */
 export function playedWeeks(mw: Matchups | null | undefined): number[] {
-  const ps = mw?.playoff_start || 15;
+  if (!mw) return [];
+  const ps = mw.playoff_start;
   const s = new Set<number>();
-  for (const list of Object.values(mw?.teams ?? {}))
+  for (const list of Object.values(mw.teams))
     for (const e of list) if (e[0] < ps) s.add(e[0]);
   return [...s].sort((a, b) => a - b);
 }
 
 /** the playoff weeks with a scored entry, ascending */
 export function playedPlayoffWeeks(mw: Matchups | null | undefined): number[] {
-  const ps = mw?.playoff_start || 15;
+  if (!mw) return [];
+  const ps = mw.playoff_start;
   const s = new Set<number>();
-  for (const list of Object.values(mw?.teams ?? {}))
+  for (const list of Object.values(mw.teams))
     for (const e of list) if (e[0] >= ps) s.add(e[0]);
   return [...s].sort((a, b) => a - b);
 }

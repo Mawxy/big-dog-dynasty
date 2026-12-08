@@ -209,6 +209,10 @@ class SignalsFromFinishedWeeks(unittest.TestCase):
         self.state = self.tmp / "crawl" / "signals"
         self.state.mkdir(parents=True)
         (self.tmp / "data").mkdir()
+        # the crawl reads the default league's byes.json through the registry,
+        # and a missing registry is an error rather than a flat-layout fallback
+        (self.tmp / "data" / "leagues.json").write_text(
+            json.dumps({"default": "L1", "leagues": []}), encoding="utf-8")
         # the shared player map sits beside the state dir
         (self.state.parent / "players_nfl.json").write_text(json.dumps({
             "v": sc.PLAYERS_CACHE_V, "ts": self.clock.now,
@@ -245,6 +249,38 @@ class SignalsFromFinishedWeeks(unittest.TestCase):
 
     def matchup_calls(self):
         return [p for p in self.seen if "/matchups/" in p]
+
+    def test_a_transport_failure_mid_league_does_not_mark_it_fresh(self):
+        """The registry is stamped "visited" before the owner walk. A URLError
+        or 5xx that outlives its retries there is an OSError, not the
+        RuntimeError the rate-limit branch undoes the stamp for — so the league
+        used to stay stamped, read as fresh, and sit out a whole cooldown with
+        no snapshot taken (2026-12-08)."""
+        real = self.get
+
+        def get(path):
+            if path.startswith("/user/"):
+                raise OSError("connection reset by peer")
+            return real(path)
+
+        self.get = get
+        self.run_signals()
+        self.assertNotIn("L1", self.registry())
+
+    def test_a_failed_revisit_keeps_the_entry_it_had(self):
+        self.run_signals()
+        before = self.registry()["L1"]
+        self.clock.now += 8 * 86400                     # past the 7-day cooldown
+        real = self.get
+
+        def get(path):
+            if path.startswith("/user/"):
+                raise OSError("connection reset by peer")
+            return real(path)
+
+        self.get = get
+        self.run_signals()                              # L1 is due again
+        self.assertEqual(self.registry()["L1"]["last_signals"], before["last_signals"])
 
     def registry(self):
         return json.loads((self.state / "registry.json").read_text("utf-8"))

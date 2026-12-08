@@ -1,11 +1,15 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useSearchParams } from "react-router-dom";
 import type { BenchFig, Benchmarks, Franchises, Matchups, Weekly } from "../lib/types";
 import { jl } from "../lib/data";
 import { useJson } from "../lib/useJson";
 import { fmt, fmtWar, rate, sgnWar, WAR_DP } from "../lib/stats";
 import { useLeague } from "../lib/context";
-import { ridOf, settledSeasons } from "../lib/seasons";
+import { settledSeasons } from "../lib/seasons";
 import TScroll from "../components/TScroll";
+import TradeVolume from "../beta/screens/TradeVolume";
+// the two pills are the scope control's markup; this view never mounts Scope
+import "../beta/scope.css";
 
 /**
  * Insights — what a championship team looks like across every crawled league,
@@ -30,7 +34,7 @@ function Fig({ f, as = "pct", d = 2 }: { f?: BenchFig; as?: "pct" | "num"; d?: n
   );
 }
 
-export default function Insights() {
+function Champions({ tabs }: { tabs: ReactNode }) {
   const { players, league } = useLeague();
   /** our champions' WAR at each slot, one entry per settled season. `null` is
    *  a slot the champion had nobody for — dropped from the mean rather than
@@ -68,12 +72,12 @@ export default function Insights() {
              owner's 18-digit user_id. `m.teams[<user_id>]` is undefined, so the
              champion's roster came back empty and every slot in this column
              printed 0.000 as if it had been measured. The season row's own
-             `rid` is the join (lib/seasons#ridOf). */
+             `rid` is the join (lib/seasons). */
           const ch = Object.entries(fr).find(([, f]) =>
             f.seasons.some(s => s.season === season && s.finish === 1));
           if (!ch) continue;
-          const row = ch[1].seasons.find(s => s.season === season && s.finish === 1);
-          const champRid = String(ridOf(ch[0], row));
+          const row = ch[1].seasons.find(s => s.season === season && s.finish === 1)!;
+          const champRid = String(row.rid);
           // regular-season WAR per player, then the champion's best at each slot
           const war = new Map<string, number>();
           for (const [pid, rows] of Object.entries(w)) {
@@ -87,8 +91,8 @@ export default function Insights() {
           if (!entries?.length) continue;
           const roster = new Set<string>();
           for (const e of entries) {
-            for (const pid of e[4] ?? []) roster.add(pid);
-            for (const pid of e[5] ?? []) roster.add(pid);
+            for (const pid of e[4]) roster.add(pid);
+            for (const pid of e[5]) roster.add(pid);
           }
           const byPos = new Map<string, number[]>();
           for (const pid of roster) {
@@ -124,11 +128,14 @@ export default function Insights() {
   }, [ours]);
 
   if (err) return (
-    <div className="empty">
-      No benchmarks yet — they arrive with the first outcomes crawl.
-    </div>
+    <>
+      {tabs}
+      <div className="empty">
+        No benchmarks yet — they arrive with the first outcomes crawl.
+      </div>
+    </>
   );
-  if (!b) return <div className="empty">Loading benchmarks…</div>;
+  if (!b) return <>{tabs}<div className="empty">Loading benchmarks…</div></>;
 
   const m = b.meta;
   const years = b.by_league_year.filter(y => y.league_seasons > 0);
@@ -142,6 +149,7 @@ export default function Insights() {
         </span>
         <span className="screen-note">Updated {m.generated}</span>
       </div>
+      {tabs}
 
       {/* ---- what a title team is worth, slot by slot ---- */}
       <div className="band">
@@ -337,4 +345,29 @@ export default function Insights() {
       </div>
     </>
   );
+}
+
+/**
+ * Insights is two studies of the crawl under one name (Max, 2026-12-08): what a
+ * title team looks like, and how much leagues trade. `?view=trade` picks the
+ * second, the way the Trade screen's own pills ride `?view=`, so a link to
+ * either one lands on it.
+ */
+export default function Insights() {
+  const [params, setParams] = useSearchParams();
+  const view: "titles" | "trade" = params.get("view") === "trade" ? "trade" : "titles";
+  const go = (v: "titles" | "trade") => setParams(p => {
+    const n = new URLSearchParams(p);
+    if (v === "trade") n.set("view", "trade"); else n.delete("view");
+    return n;
+  }, { replace: true });
+  const tabs = (
+    <div className="v3-scopectl" role="group" aria-label="Study" style={{ paddingBottom: 10 }}>
+      <button type="button" className={view === "titles" ? "on" : ""}
+        aria-pressed={view === "titles"} onClick={() => go("titles")}>Champions</button>
+      <button type="button" className={view === "trade" ? "on" : ""}
+        aria-pressed={view === "trade"} onClick={() => go("trade")}>Trade</button>
+    </div>
+  );
+  return view === "trade" ? <TradeVolume tabs={tabs} /> : <Champions tabs={tabs} />;
 }

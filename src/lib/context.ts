@@ -16,7 +16,7 @@ export function useLeague() {
 
 /** The league's URL segment: alias when it has one, else the founding
  *  league_id, which every league always has. */
-export const leagueSeg = (l: LeagueEntry) => l.alias || l.key || "league";
+export const leagueSeg = (l: LeagueEntry) => l.alias || l.key;
 
 /**
  * THE CLASSIC BOARD IS GONE (Max, 2026-11-04). Its old addresses —
@@ -118,21 +118,4 @@ export function resolveLeague(reg: Leagues, want?: string): LeagueEntry {
     || (want ? reg.leagues.find(l => l.alias === want) : undefined)
     || reg.leagues.find(l => l.key === reg.default)
     || reg.leagues[0];
-}
-
-/**
- * The registry as it would look for site data built before leagues.json
- * existed. Keeps the front end loadable against an older `data/` — the key is
- * empty because there is nothing to derive a founding id from, and nothing
- * consumes it yet.
- */
-export function legacyRegistry(meta: Meta): Leagues {
-  const seasons = meta.seasons;
-  const entry: LeagueEntry = {
-    key: "", alias: "", name: meta.league, seasons,
-    latest: meta.latest ?? null,
-    rosterSeason: meta.rosterSeason || seasons[seasons.length - 1],
-    currentLeagueId: "", chain: {}, commissioners: [], members: [],
-  };
-  return { default: "", leagues: [entry] };
 }

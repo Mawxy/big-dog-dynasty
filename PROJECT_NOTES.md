@@ -162,7 +162,7 @@ minute; the hours are unchanged.
 | `proj-snapshots` | `53 */2 * * *` every 2 h, plus pre-kickoff reads at `:41` (Sun 16,17,19,20,23 · Mon 00,23 · Tue 00 · Thu 23 · Fri 00) | `data-push` | proj_snapshot.py: re-reads the live week's Sleeper projections; overwrites each player until his own kickoff (ESPN scoreboard), frozen after. GitHub delays and drops scheduled runs, so a read's staleness has no hard bound | `data/leagues/*/*/proj_history.json`, `proj_history_meta.json` |
 | `values-refresh` | `23 11 * * *` daily | `data-push` | fetch_values → fetch_ecr (fail-soft + warning) → value_bridge → validate_data --values-only | `data/values.json`, `values_history.json`, `ecr.json`, `data/leagues/*/value_bridge.json`; calls `deploy` |
 | `war-history` | `0 9 15 1 *` every January 15, plus manual (`start`/`end`, defaults **1999** to the newest finished season) | `data-push` | validate range → nfl_history → sleeper_war → nfl_features → collect (`early/` split) → aging_curves → test_aging_curves | `nfl_history/` (whole-dir add) |
-| `players-refresh` | `38 5 * * 3` Wednesdays | `data-push` | `sleeper_pull --players-only` → cache save → `espn_ids.py --no-patch` (fail-soft) → `defense_vs_position.py` (fail-soft) | `data/espn_ids.json`, `data/leagues/*/*/defense_vs_position.json`, each only if its step succeeded |
+| `players-refresh` | `38 5 * * 3` Wednesdays | `data-push` | the shared daily player map (fetched only if today's cache missed) → `espn_ids.py --no-patch` (fail-soft) → `defense_vs_position.py` (fail-soft) | `data/espn_ids.json`, `data/leagues/*/*/defense_vs_position.json`, each only if its step succeeded |
 | `deploy` | push to `main` minus `paths-ignore`, manual, `workflow_call` | `pages-deploy` (job-level, cancel-in-progress) | **Node 22** → `npm ci` → typecheck → build → `cp -r data dist/data` → strip pipeline-only files → Pages | nothing |
 | `tests` | push to `main`, PRs | none | Python 3.12 unittest with `EXPECTED_SKIPS=5` pinned; Node 22 typecheck + `npm test` | nothing |
 | `crawl-signals` | `11 0,6,12,18 * * *` | `crawl-signals` | `sleeper_crawl --mode signals` (the only discoverer) | `league_signals.json` (if it clears `crawl_guard`), `crawl_leagues.json` |
@@ -204,12 +204,25 @@ Notes that bite:
   and the frozen-once `exp` snapshot. At its old slot `trade_analysis` priced
   tonight's rosters against yesterday's projections and froze the skew.
 - **The player map is fetched at most once a day**, by a DATE-KEYED cache
-  shared between `data-refresh` and the `crawl-trades` movers job (identical
-  key `players-nfl-daily-<UTC date>`; both run on `main`, so one fetch serves
-  both). `players-refresh` still saves a weekly copy, but that is now only the
-  last-resort restore prefix — its real job is the ESPN id join. Before
+  shared between `data-refresh`, the `crawl-trades` movers job and
+  `players-refresh` (identical key `players-nfl-daily-<UTC date>`; all run on
+  `main`, so one fetch serves all three). `players-refresh` saved a weekly copy
+  of its own until 2026-12-08, as a restore prefix that could never win. Before
   2026-09-21 the nightly read the weekly cache: in-season `injury_status` up to
   seven days old, a mid-week addition outside the WAR pool for a week.
+- **Finished seasons are not re-pulled** (2026-12-08). `sleeper_pull
+  --history-cache .sleeper-history` keeps a `complete` season that has a
+  successor after its first full pull and restores it afterwards; the nightly
+  persists that directory with `actions/cache`. `--stats-cache` shares the
+  league-independent weekly stats feed between the two leagues' pulls in one
+  run. Bump `HISTORY_MARKER` in the script whenever `dump_league` starts
+  writing a new file, or the kept seasons never gain it.
+- **The trade corpus is a rolling 30 days** (2026-12-08), not append-only:
+  `sleeper_crawl --mode trades --trade-retain-days` drops older trades from the
+  shard state and never re-adds them. `dynasty_movers` reads a trailing 7.
+- **A data-only deploy reuses the built bundle**: `deploy.yml` caches `dist/`
+  on a hash of the site's sources and skips npm ci / typecheck / build on an
+  exact hit.
 - `deploy.yml`'s `paths-ignore` list and its strip step must be kept in
   lockstep (the yml says so). The strip list now also covers `espn_ids.json`,
   `projections_knn.json`, `projections_knn_hybrid.json`,

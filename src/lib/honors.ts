@@ -1,7 +1,7 @@
 import type { BracketFile, Franchises, Matchups, SummaryRow, Team, Weekly, WeeklyRow } from "./types";
 import { indexKey, jl } from "./data";
 import { REG_WEEKS } from "./league";
-import { isSeasonSettled, ridOf } from "./seasons";
+import { isSeasonSettled } from "./seasons";
 
 /**
  * Career honor marks — the five things a player season can earn.
@@ -101,15 +101,14 @@ export function loadHonors(seasons: string[]): Promise<HonorIndex> {
 
   const pending = (async () => {
     /* franchises.json decides which seasons count, so it is fetched FIRST and
-     * not inside the championship block it used to live in. A league whose
-     * file is missing has no settled seasons and therefore no honors at all —
-     * which is the right answer: without it there is no way to tell a finished
-     * season from one game of the next. */
-    const fr = await jl<Franchises>("franchises.json").catch(() => ({} as Franchises));
+     * not inside the championship block it used to live in. Every league has
+     * the file and every settled season has its summary, matchups and bracket,
+     * so none of these fetches is caught: a failure fails the index, which
+     * `loadHonors` then drops from the cache for the next caller to rebuild. */
+    const fr = await jl<Franchises>("franchises.json");
     const done = seasons.filter(s => isSeasonSettled(fr, s));
 
-    const sums = await Promise.all(done.map(s =>
-      jl<SummaryRow[]>(`${s}/summary.json`).catch(() => [] as SummaryRow[])));
+    const sums = await Promise.all(done.map(s => jl<SummaryRow[]>(`${s}/summary.json`)));
 
     // pooled position distributions -> the elite bar
     const pool: Record<string, number[]> = {};
@@ -160,43 +159,39 @@ export function loadHonors(seasons: string[]): Promise<HonorIndex> {
      * This is the widest of the five tiers by some distance — roughly 29 a
      * season against 9 for the lineup-only rule. That is the intended
      * meaning, not an oversight. */
-    try {
-      /* THE ROSTER SLOT, NOT THE FRANCHISE KEY. `matchups.json` is keyed
-       * "1".."12" and franchises.json is keyed by the franchise key, which is
-       * the roster_id only in a dynasty league — in Pineapple Pizza it is the
-       * owner's 18-digit user_id, so `m.teams[key]` missed every time and the
-       * redraft league had never awarded a single championship mark. */
-      const champRid: Record<string, string> = {};
-      for (const [key, f] of Object.entries(fr))
-        for (const s of f.seasons) if (s.finish === 1) champRid[s.season] = String(ridOf(key, s));
+    /* THE ROSTER SLOT, NOT THE FRANCHISE KEY. `matchups.json` is keyed
+     * "1".."12" and franchises.json is keyed by the franchise key, which is
+     * the roster_id only in a dynasty league — in Pineapple Pizza it is the
+     * owner's 18-digit user_id, so `m.teams[key]` missed every time and the
+     * redraft league had never awarded a single championship mark. */
+    const champRid: Record<string, string> = {};
+    for (const f of Object.values(fr))
+      for (const s of f.seasons) if (s.finish === 1) champRid[s.season] = String(s.rid);
 
-      const wanted = done.filter(s => champRid[s]);
-      const mus = await Promise.all(wanted.map(s =>
-        jl<Matchups>(`${s}/matchups.json`).catch(() => null)));
+    const wanted = done.filter(s => champRid[s]);
+    const mus = await Promise.all(wanted.map(s => jl<Matchups>(`${s}/matchups.json`)));
 
-      wanted.forEach((season, i) => {
-        const m = mus[i];
-        const rows = m?.teams[champRid[season]];
-        if (!m || !rows?.length) return;
-        const playoff = rows.filter(r => r[0] >= m.playoff_start);
-        if (!playoff.length) return;
-        const finalWk = Math.max(...playoff.map(r => r[0]));
-        const final = playoff.find(r => r[0] === finalWk);
-        if (!final) return;
-        for (const pid of [...(final[4] ?? []), ...(final[5] ?? [])]) add(pid, season, "champ");
-      });
-    } catch { /* no matchups for a settled season — the other tiers still stand */ }
+    wanted.forEach((season, i) => {
+      const m = mus[i];
+      const rows = m.teams[champRid[season]];
+      if (!rows?.length) return;
+      const playoff = rows.filter(r => r[0] >= m.playoff_start);
+      if (!playoff.length) return;
+      const finalWk = Math.max(...playoff.map(r => r[0]));
+      const final = playoff.find(r => r[0] === finalWk);
+      if (!final) return;
+      for (const pid of [...final[4], ...final[5]]) add(pid, season, "champ");
+    });
 
     /* Playoff MVP — THE BRACKET'S OWN AWARD. Each season's bracket.json scores
      * every postseason starter's win probability added (playoff_wpa.py) and
      * scales it so the year's best run is 100; that player is the MVP. Read
      * off the file rather than recomputed here, so the mark on his page and
-     * the name on League → History are the same fact. A season with no
-     * bracket, or one scored before `mvp` existed, awards nobody. */
-    const brs = await Promise.all(done.map(s =>
-      jl<BracketFile>(`${s}/bracket.json`).catch(() => null)));
+     * the name on League → History are the same fact. A bracket scored
+     * before `mvp` existed awards nobody. */
+    const brs = await Promise.all(done.map(s => jl<BracketFile>(`${s}/bracket.json`)));
     done.forEach((season, i) => {
-      const wpa = brs[i]?.wpa;
+      const wpa = brs[i].wpa;
       if (!wpa) return;
       let best: [string, number] | null = null;
       for (const [pid, w] of Object.entries(wpa)) {
@@ -271,9 +266,9 @@ export function loadCareer(seasons: string[]): Promise<Record<string, CareerSeas
 
   const careerPending = (async () => {
     const [sums, teamSets, mus] = await Promise.all([
-      Promise.all(seasons.map(s => jl<SummaryRow[]>(`${s}/summary.json`).catch(() => [] as SummaryRow[]))),
-      Promise.all(seasons.map(s => jl<Team[]>(`${s}/teams.json`).catch(() => [] as Team[]))),
-      Promise.all(seasons.map(s => jl<Matchups>(`${s}/matchups.json`).catch(() => null))),
+      Promise.all(seasons.map(s => jl<SummaryRow[]>(`${s}/summary.json`))),
+      Promise.all(seasons.map(s => jl<Team[]>(`${s}/teams.json`))),
+      Promise.all(seasons.map(s => jl<Matchups>(`${s}/matchups.json`))),
     ]);
     const honors = await loadHonors(seasons);
 
@@ -287,7 +282,7 @@ export function loadCareer(seasons: string[]): Promise<Record<string, CareerSeas
        * the splits below have to group on the franchise. */
       const named: Record<string, { fkey: string; team: string; manager: string }> = {};
       for (const t of teamSets[i]) named[String(t.roster_id)] =
-        { fkey: t.fkey ?? String(t.roster_id), team: t.team, manager: t.manager };
+        { fkey: t.fkey, team: t.team, manager: t.manager };
 
       /* Who held him, week by week.
        *
@@ -306,7 +301,7 @@ export function loadCareer(seasons: string[]): Promise<Record<string, CareerSeas
         const held: Record<string, Record<number, string>> = {};
         for (const [rid, weeks] of Object.entries(m.teams))
           for (const wk of weeks)
-            for (const pid of [...(wk[4] ?? []), ...(wk[5] ?? [])]) (held[pid] ??= {})[wk[0]] = rid;
+            for (const pid of [...wk[4], ...wk[5]]) (held[pid] ??= {})[wk[0]] = rid;
 
         for (const [pid, byWk] of Object.entries(held)) {
           const run: CareerSeason["owners"] = [];
@@ -335,7 +330,7 @@ export function loadCareer(seasons: string[]): Promise<Record<string, CareerSeas
       if (!m) for (const t of teamSets[i])
         for (const pid of t.players)
           spans[pid] = [{
-            rid: String(t.roster_id), fkey: t.fkey ?? String(t.roster_id),
+            rid: String(t.roster_id), fkey: t.fkey,
             team: t.team, manager: t.manager, from: 0, to: 0,
           }];
 

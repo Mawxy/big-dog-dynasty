@@ -1,4 +1,6 @@
 sleeper_data/
+# finished seasons kept between CI runs by actions/cache (sleeper_pull --history-cache)
+.sleeper-history/
 sleeper_data_pizza/
 __pycache__/
 node_modules/

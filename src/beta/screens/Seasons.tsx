@@ -99,7 +99,6 @@ export default function Seasons() {
 
   const weeks = useMemo(() => playedWeeks(mw), [mw]);
   const poWeeks = useMemo(() => playedPlayoffWeeks(mw), [mw]);
-  const ps = mw?.playoff_start || 15;
   const hasPlayoffs = !!bracket || poWeeks.length > 0;
   /* THE WEEK IN PROGRESS (Max, 2026-09-28): a destination now. The files do
      not carry it until the nightly build scores it, so it is read off the
@@ -113,7 +112,7 @@ export default function Seasons() {
      (SeasonsFuture.tsx). Only the roster season has any. */
   const futureWks = useMemo(() => {
     if (!isCurrent || !mw) return new Set<number>();
-    const ps0 = mw.playoff_start || 15;
+    const ps0 = mw.playoff_start;
     return new Set(Object.keys(mw.schedule ?? {}).map(Number)
       .filter(w => w < ps0 && !weeks.includes(w) && w !== liveWk));
   }, [isCurrent, mw, weeks, liveWk]);
@@ -154,7 +153,7 @@ export default function Seasons() {
       <div className="v3-head">
         <h1>Seasons</h1>
         <span className="sub">
-          {mw ? `${season} · ${weeks.length} of ${ps - 1} weeks played${hasPlayoffs ? " + playoffs" : ""}` : season}
+          {mw ? `${season} · ${weeks.length} of ${mw.playoff_start - 1} weeks played${hasPlayoffs ? " + playoffs" : ""}` : season}
         </span>
       </div>
       {/* the roster season on the left, every settled season behind the
@@ -167,7 +166,7 @@ export default function Seasons() {
           (Max, 2026-09-28); an upcoming week reads in the quieter ink. */}
       {mw && (
         <div className="v3-lens ssx-weeks" role="group" aria-label="Week">
-          {Array.from({ length: ps - 1 }, (_, i) => i + 1).map(w => (
+          {Array.from({ length: mw.playoff_start - 1 }, (_, i) => i + 1).map(w => (
             <button key={w} type="button"
               className={`${!playoffs && w === wk ? "on" : ""}${futureWks.has(w) ? " ssx-up" : ""}`}
               disabled={!weeks.includes(w) && w !== liveWk && !futureWks.has(w)}
@@ -267,7 +266,7 @@ function WeekBoard({ season, wk, mw, odds, weekly, weeklyFailed = false, teams, 
   const rows = useMemo(() => weekRows(mw, wk), [mw, wk]);
   const games = useMemo(() => weekGames(rows), [rows]);
   const figs = useMemo(() => weekFigures(rows, wk, odds, weekly, players), [rows, wk, odds, weekly, players]);
-  const isPlayoff = wk >= (mw.playoff_start || 15);
+  const isPlayoff = wk >= mw.playoff_start;
   /** whose roster a player is on — that season's end-of-season roster */
   const teamOf = (pid: string) => teams?.find(t => t.players.includes(pid))?.team ?? null;
 
@@ -582,7 +581,7 @@ function Matchup({ season, wk, rid, mw, odds, weekly, nameOf, ptsOf, proj, nfl }
             a={{ rid: g.a.rid, name: nameOf(g.a.rid), slots: slots(g.a) }}
             b={{ rid: g.b.rid, name: nameOf(g.b.rid), slots: slots(g.b) }}
             played players={players} board={nfl?.board ?? null} clubOf={nfl?.clubOf}
-            war={wk < (mw.playoff_start || 15)} />
+            war={wk < mw.playoff_start} />
         </div>
       )}
       <div className="ssx-two">

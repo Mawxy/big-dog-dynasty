@@ -62,6 +62,10 @@ export function j<T>(path: string): Promise<T> {
     const qs = q.toString();
     const sep = path.includes("?") ? "&" : "?";
     const p = fetch(qs ? `${path}${sep}${qs}` : path).then(r => {
+      // The dev server answers a missing path with index.html and a 200, so
+      // an HTML body is the same "no such file" a 404 is on Pages.
+      if (r.status === 404 || (r.headers.get("content-type") ?? "").includes("text/html"))
+        throw new NotFound(`no such file: ${path}`);
       if (!r.ok) throw new Error(`failed to load ${path}`);
       return r.json();
     });
@@ -69,6 +73,21 @@ export function j<T>(path: string): Promise<T> {
     cache.set(path, p);
   }
   return cache.get(path) as Promise<T>;
+}
+
+/** The server says the file does not exist — as opposed to a request that
+ *  failed to arrive. Only the first is ever a normal answer. */
+export class NotFound extends Error {}
+
+/**
+ * `fallback` for a file that is LEGITIMATELY ABSENT, and only for that: the
+ * season in progress has no bracket.json or winshare.json yet. Anything else
+ * — a dropped connection, a deploy swapping the artifact mid-request —
+ * rejects, so an index built from it fails and is rebuilt on the next ask
+ * instead of standing as an empty one for the life of the page.
+ */
+export function orAbsent<T, F>(p: Promise<T>, fallback: F): Promise<T | F> {
+  return p.catch(e => { if (e instanceof NotFound) return fallback; throw e; });
 }
 
 /** values.json refreshes daily on its own schedule — bust by date, not data version */
@@ -106,12 +125,12 @@ export async function retry<T>(fn: () => Promise<T>, tries = 3, delay = 400): Pr
 }
 
 /**
- * Where this league's data lives. Set once at boot from the resolved league.
- * Empty means the flat pre-restructure layout.
+ * Where this league's data lives: `data/leagues/<key>/`. Set once at boot from
+ * the resolved league, before the first league-scoped fetch.
  */
 let leagueBase = "";
 export function setLeagueBase(key: string) {
-  leagueBase = key ? `data/leagues/${key}/` : "";
+  leagueBase = `data/leagues/${key}/`;
 }
 
 /**
@@ -126,19 +145,16 @@ export function setLeagueBase(key: string) {
  * second round trip and a second red line in the console before the caller's
  * own `.catch` ran.
  *
- * `leagueBase` is still empty for data built before the registry existed, and
- * that case still reads the flat layout — as its only path, not as a retry.
- *
  * Global files — values.json, the crawl corpora — are NOT fetched through this;
  * they use `j()` directly, because they belong to no league.
  */
 export function jl<T>(name: string): Promise<T> {
-  return j<T>(`${leagueBase || "data/"}${name}`);
+  return j<T>(`${leagueBase}${name}`);
 }
 
 /** jl + the daily cache-bust, for league files on the values schedule */
 export function jlDaily<T>(name: string): Promise<T> {
-  return j<T>(`${leagueBase || "data/"}${name}?d=${new Date().toISOString().slice(0, 10)}`);
+  return j<T>(`${leagueBase}${name}?d=${new Date().toISOString().slice(0, 10)}`);
 }
 
 /**
@@ -157,4 +173,4 @@ export function jlDaily<T>(name: string): Promise<T> {
  * key costs a rebuild of the index and not a byte of network.
  */
 export const indexKey = (seasons: readonly string[]) =>
-  `${leagueBase || "data/"}|${seasons.join(",")}`;
+  `${leagueBase}|${seasons.join(",")}`;

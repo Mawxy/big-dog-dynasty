@@ -27,7 +27,7 @@ export function useUpcoming(season: string, rid: number, mw: Matchups | null | u
   const odds = useJson<WeekOdds>(caps.odds ? `${season}/odds.json` : null).data;
   return useMemo(() => {
     if (!mw) return [];
-    const ps = mw.playoff_start || 15;
+    const ps = mw.playoff_start;
     const recs = new Map<number, [number, number, number]>();
     for (const [r, list] of Object.entries(mw.teams)) {
       const x: [number, number, number] = [0, 0, 0];

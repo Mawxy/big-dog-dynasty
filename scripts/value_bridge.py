@@ -53,7 +53,7 @@ Usage: python scripts/value_bridge.py [--seed-season 2025]
 import argparse
 import json
 from pathlib import Path
-from ioutil import atomic_write
+from ioutil import atomic_write, read_json, read_json_optional
 from curves import DEFAULT_CURVE, curve_paths
 from ktc_cols import ktc_of, league_tep
 from leaguepaths import DataDir
@@ -143,11 +143,10 @@ def latest_summary_season(data_dir=None):
         f = d / "summary.json"
         if not (d.is_dir() and d.name.isdigit() and f.exists()):
             continue
-        try:
-            if json.loads(f.read_text(encoding="utf-8")):
-                yrs.append(int(d.name))
-        except (OSError, ValueError):
-            continue
+        # a summary that exists and does not parse raises — skipping it stepped
+        # the bridge back to an older season without a word
+        if read_json(f):
+            yrs.append(int(d.name))
     return max(yrs) if yrs else None
 
 
@@ -170,12 +169,8 @@ def seed_season(data_dir=None):
     data_dir = DATA if data_dir is None else data_dir
     done = last_completed_season(data_dir)
     if done is not None:
-        f = data_dir / str(done) / "summary.json"
-        try:
-            if json.loads(f.read_text(encoding="utf-8")):
-                return done
-        except (OSError, ValueError):
-            pass
+        if read_json_optional(data_dir / str(done) / "summary.json"):
+            return done
     return latest_summary_season(data_dir)
 
 

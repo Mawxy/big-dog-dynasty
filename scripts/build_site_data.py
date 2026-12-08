@@ -16,7 +16,7 @@ import argparse, csv, json, re, statistics, sys, time
 from pathlib import Path
 
 from crawl_schema import tep_class
-from ioutil import atomic_write
+from ioutil import atomic_write, read_json, read_json_optional
 from sleeper_war import FLEX_ORDER, FLEX_SLOTS, NON_STARTING_SLOTS, core_position
 
 ALLOW_EMPTY = False   # set by --allow-empty
@@ -36,9 +36,6 @@ LEAGUE_KIND = {0: "redraft", 1: "keeper", 2: "dynasty"}
 
 def slugify(s):
     return re.sub(r"-+", "-", re.sub(r"[^a-z0-9]+", "-", (s or "").lower())).strip("-") or "league"
-
-def load(p):
-    return json.loads(Path(p).read_text(encoding="utf-8"))
 
 def site_pos(p):
     """The position the site files a player-map record under: the WAR engine's
@@ -77,6 +74,17 @@ def guard_write(path, obj, content=None):
     # the default ", "/": " separators were 10-14% of their bytes
     atomic_write(path, json.dumps(obj, separators=(",", ":")))
 
+def read_registry(root_out):
+    """data/leagues.json, or {} when there is none yet (the first league ever
+    built). A registry that EXISTS and does not parse raises.
+
+    It used to read as {} as well, and that is the one way the merge below
+    deletes a league: with no entries to carry forward, the file was rewritten
+    holding only the league being built, `default` reassigned to it — and
+    guard_write let it through, because the output was not empty."""
+    return read_json_optional(Path(root_out) / "leagues.json", {})
+
+
 def main():
     global ALLOW_EMPTY
     ap = argparse.ArgumentParser()
@@ -94,7 +102,7 @@ def main():
     # anything is written.
     out = root_out
 
-    players = load(root / "players.json")
+    players = read_json(root / "players.json")
     used_ids, seasons, league_name = set(), [], "League"
     roster_positions, taxi_slots, league_tep = [], 0, ""
     league_kind = "dynasty"       # overwritten from settings.type per season
@@ -131,7 +139,7 @@ def main():
     # have its analysis CSV, or summary/weekly would come out empty mid-run
     if not ALLOW_EMPTY:
         for sdir in season_dirs:
-            sn = load(sdir / "league.json")["season"]
+            sn = read_json(sdir / "league.json")["season"]
             has_weeks = (sdir / "matchups").exists() and \
                 any((sdir / "matchups").glob("week_*.json"))
             if has_weeks and not (root / "analysis" / f"waa_war_{sn}.csv").exists():
@@ -144,7 +152,7 @@ def main():
     # each season and chains them backward; the founder (previous_league_id is
     # null) is the only id that never moves, so it keys the directory.
     for sdir in season_dirs:
-        lg = load(sdir / "league.json")
+        lg = read_json(sdir / "league.json")
         chain[lg["season"]] = lg["league_id"]
         prev_of[lg["league_id"]] = lg.get("previous_league_id")
     founder = next((lid for lid, prev in prev_of.items() if not prev), None)
@@ -169,11 +177,11 @@ def main():
     # on it (see `franchises` above) — the newest season's settings.type wins,
     # so a league that converts is judged by what it is now.
     if season_dirs:
-        newest = load(season_dirs[-1] / "league.json")
+        newest = read_json(season_dirs[-1] / "league.json")
         league_kind = LEAGUE_KIND.get((newest.get("settings") or {}).get("type"), league_kind)
 
     for sdir in season_dirs:
-        league = load(sdir / "league.json")
+        league = read_json(sdir / "league.json")
         season = league["season"]
         league_name = league.get("name", league_name)
         # newest season's lineup shape wins — the site uses it to build an
@@ -186,8 +194,9 @@ def main():
         sout.mkdir(exist_ok=True)
 
         # --- teams ---
-        rosters = load(sdir / "rosters.json") or []
-        user_list = load(sdir / "users.json") or []
+        # sleeper_pull require()s both non-null before it saves them
+        rosters = read_json(sdir / "rosters.json")
+        user_list = read_json(sdir / "users.json")
         users = {u["user_id"]: u for u in user_list}
         commissioners = [{"user_id": u["user_id"],
                           "name": u.get("display_name") or "?"}
@@ -273,7 +282,7 @@ def main():
         if mdir.exists():
             for wf in sorted(mdir.glob("week_*.json")):
                 wk = int(wf.stem.split("_")[1])
-                teamsw = load(wf) or []
+                teamsw = read_json(wf) or []
                 pts = {t["roster_id"]: t.get("points") or 0 for t in teamsw}
                 if not any(pts.values()):
                     continue
@@ -327,7 +336,7 @@ def main():
                 wk = int(wf.stem.split("_")[1])
                 if wk in scored_wks:
                     continue
-                pairs = load(wf) or []
+                pairs = read_json(wf) or []
                 if pairs:
                     sched[str(wk)] = pairs
         mpayload = {"playoff_start": league.get("settings", {}).get("playoff_week_start", 15),
@@ -345,7 +354,7 @@ def main():
                 lwk = int(lf.stem.split("_")[1])
                 if any(e[0] == lwk for rows_m in mws.values() for e in rows_m):
                     continue          # already scored — the set lineup is history
-                starters = load(lf) or {}
+                starters = read_json(lf) or {}
                 if starters:
                     mpayload["set"] = {"week": lwk, "starters": starters}
                 break
@@ -360,7 +369,7 @@ def main():
                 wk = int(pf.stem.split("_")[1])
                 if wk >= ps_wk:
                     continue
-                pm = load(pf)
+                pm = read_json(pf)
                 # old dumps stored a bare list (no teams); tolerate both shapes
                 played_maps[wk] = pm if isinstance(pm, dict) else {x: "" for x in (pm or [])}
         absence = {}
@@ -426,7 +435,7 @@ def main():
         for df in sorted(sdir.glob("draft_*_picks.json")):
             if df.name.endswith("_traded_picks.json"):
                 continue
-            for pk in load(df) or []:
+            for pk in read_json(df) or []:
                 pid = pk.get("player_id")
                 if not pid:
                     continue          # unmade pick: a None key serializes to "null"
@@ -444,7 +453,7 @@ def main():
             return f"{pl.get('first_name','')} {pl.get('last_name','')}".strip() if pl else f"#{pid}"
         ORD = {1: "1st", 2: "2nd", 3: "3rd"}
         for tf in sorted((sdir / "transactions").glob("week_*.json")) if (sdir / "transactions").exists() else []:
-            for tx in load(tf) or []:
+            for tx in read_json(tf) or []:
                 if tx.get("status") != "complete":
                     continue
                 typ, wk, ts = tx.get("type"), tx.get("leg", 0), tx.get("created", 0)
@@ -577,8 +586,9 @@ def main():
         # sleeper_pull writes brackets only when Sleeper returns one — absent
         # is normal for a season whose bracket hasn't been generated yet
         wbf, lbf = sdir / "winners_bracket.json", sdir / "losers_bracket.json"
-        wb = (load(wbf) or []) if wbf.exists() else []
-        lb = (load(lbf) or []) if lbf.exists() else []
+        # a bracket is only saved once Sleeper has one, so absent is "none yet"
+        wb = read_json_optional(wbf, [])
+        lb = read_json_optional(lbf, [])
         n_playoff = len({r for m in wb for r in (m.get("t1"), m.get("t2")) if r})
         for m in wb:                                 # winners bracket: places 1..N
             if m.get("p") and m.get("w") and m.get("l"):
@@ -659,7 +669,7 @@ def main():
                 mf = sdir / "matchups" / f"week_{g['week']:02d}.json"
                 if not mf.exists():
                     continue
-                wf = load(mf) or []
+                wf = read_json(mf) or []
                 by_rid = {t.get("roster_id"): t for t in wf}
                 for rid in (g["t1"], g["t2"]):
                     t = by_rid.get(rid)
@@ -705,7 +715,7 @@ def main():
                          (root_out / "ecr.json", "players"),
                          (out / "proj_sleeper.json", "players")):
         if extra.exists():
-            for pid in (load(extra).get(keyer) or {}):
+            for pid in (read_json(extra).get(keyer) or {}):
                 if pid in players:
                     used_ids.add(pid)
 
@@ -713,7 +723,7 @@ def main():
     # from nflverse, which covers the pool Sleeper's own espn_id field does not).
     # Sleeper's field is the fallback for anyone the file lacks.
     espn_file = root_out / "espn_ids.json"
-    espn_ids = load(espn_file) if espn_file.exists() else {}
+    espn_ids = read_json_optional(espn_file, {})
 
     pmin = {}
     for pid in used_ids:
@@ -747,18 +757,18 @@ def main():
     # farthest year yet; those rows carry the pick and read — until it does.
     if seasons:
         newest = max(seasons)
-        tp = load(root / newest / "traded_picks.json") or []
-        rosters = load(root / newest / "rosters.json") or []
+        tp = read_json(root / newest / "traded_picks.json")
+        rosters = read_json(root / newest / "rosters.json")
         rids = [r["roster_id"] for r in rosters]
         # rookie-draft rounds from the league's own settings, not a constant
-        lg_now = load(root / newest / "league.json") or {}
+        lg_now = read_json(root / newest / "league.json")
         rounds = int((lg_now.get("settings") or {}).get("draft_rounds") or 4)
         SLEEPER_PICK_HORIZON = 3
         farthest = max([int(newest) + SLEEPER_PICK_HORIZON]
                        + [int(t["season"]) for t in tp if int(t["season"]) > int(newest)])
         drafts_f = root / newest / "drafts.json"
         fut = future_pick_seasons(newest, farthest,
-                                  load(drafts_f) if drafts_f.exists() else [])
+                                  read_json_optional(drafts_f, []))
         owner = {(int(s), rnd, rid): rid for s in fut for rnd in range(1, rounds + 1) for rid in rids}
         for t in tp:
             k = (int(t["season"]), t["round"], t["roster_id"])
@@ -790,10 +800,7 @@ def main():
     # whichever league happened to build last.
     if seasons and founder:
         alias = ALIASES.get(founder) or f"{slugify(league_name)}-{founder[-4:]}"
-        try:
-            reg = load(root_out / "leagues.json")
-        except (OSError, ValueError):
-            reg = {}
+        reg = read_registry(root_out)
         entries = [e for e in (reg.get("leagues") or []) if e.get("key")]
         # an alias collision falls back to the id (see docstring above) —
         # checked against the OTHER leagues, not our own previous entry

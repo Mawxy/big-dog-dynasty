@@ -62,6 +62,9 @@ def _knn_row(pid, name):
     }
 
 
+#: the fixture league's key in its registry
+LEAGUE = "L1"
+
 #: the roster season's meta block, as project_matrix.py publishes it while the
 #: season is being played (scripts/inseason.py). None out of season.
 INSEASON = {"season": 2026, "weeks_played": 4, "reg_weeks": 14,
@@ -71,12 +74,22 @@ INSEASON = {"season": 2026, "weeks_played": 4, "reg_weeks": 14,
 def _fixture(d, *, reachable=("1", "2", "3", "4"),
              proj_ids=("1", "2"), sproj_ids=("1", "3"),
              mx_ids=("1",), knn_ids=("1", "4"), inseason=None, banked=0.249):
-    """A data root shaped like the real one, minus leagues.json.
+    """A data root shaped like the real one: a registry naming one league,
+    and that league's files under leagues/<key>/. Returns the LEAGUE directory,
+    which is what every assertion reads from; `_run` finds the root above it.
 
-    Without a registry DataDir's league key is "", so every path resolves
-    straight into the root — which is exactly the pre-multi-league layout and
-    keeps the fixture readable.
+    (Until 2026-12-08 this wrote no leagues.json and leaned on DataDir falling
+    back to a flat root when the registry was missing. That fallback is gone —
+    a missing registry is an error — so the fixture is the real layout now.)
+
+    `d` may be the bare root (first call) or the league directory an earlier
+    call returned (a rebuild over the same tree).
     """
+    root = d.parents[1] if d.parent.name == "leagues" else d
+    (root / "leagues.json").write_text(
+        json.dumps({"default": LEAGUE, "leagues": []}), encoding="utf-8")
+    d = root / "leagues" / LEAGUE
+    d.mkdir(parents=True, exist_ok=True)
     w = lambda n, o: (d / n).write_text(json.dumps(o), encoding="utf-8")
     w("projections.json", {
         "meta": {"years": YEARS},
@@ -103,9 +116,10 @@ def _fixture(d, *, reachable=("1", "2", "3", "4"),
     return d
 
 
-def _run(root):
+def _run(league_dir):
     argv = sys.argv
-    sys.argv = ["shard_players.py", "--out", str(root)]
+    # --out is the data ROOT; the fixture hands back the league dir inside it
+    sys.argv = ["shard_players.py", "--out", str(league_dir.parents[1])]
     try:
         with redirect_stdout(io.StringIO()) as out:
             shard_players.main()

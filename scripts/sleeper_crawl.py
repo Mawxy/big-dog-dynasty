@@ -27,7 +27,7 @@ skipped until its per-mode timestamp is older than --cooldown-days, so repeated
 
 Seeds (signals): the Big Dog Dynasty chain, 2022-2026.
 """
-import argparse, csv, datetime, hashlib, json, re, sys, time
+import argparse, csv, datetime, hashlib, re, sys, time
 from collections import defaultdict, deque
 from pathlib import Path
 
@@ -38,10 +38,11 @@ from franchise_players import ELITE_BAR, FRANCHISE_BAR, MIN_SEASONS as MIN_FRANC
 from leaguepaths import DataDir
 # the corpus row layout and the lineup slots it prices — shared with
 # benchmarks.py and slot_value.py so a column can only be added in one place
-from crawl_schema import LEAGUE_YEAR_CAP, LINEUP_SLOTS, ROW_FIELDS, SLOT_FIELDS, tep_class
+from crawl_schema import LEAGUE_YEAR_CAP, LINEUP_SLOTS, ROW_FIELDS, SLOT_FIELDS, tep_class, tid_ts
 import crawl_guard
 import sleeper_http
-from ioutil import write_json
+from names import norm_words
+from ioutil import read_json_optional, write_json
 
 ROOT =Path(__file__).resolve().parent.parent
 DELAY = 0.12               # this crawler paces itself harder than the one-shot
@@ -162,11 +163,6 @@ def extract_trade(tx, season, lid):
 
 
 # ---------------------------------------------------------------- state I/O ---
-def jload(p, default):
-    p = Path(p)
-    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else default
-
-
 def jdump(p, obj):
     """Atomic JSON write — see ioutil.write_json.
 
@@ -286,11 +282,19 @@ def load_players_nfl(state_dir, cache_hours=20):
     zeroed every elite count silently instead of failing.
     """
     f = Path(state_dir).parent / "players_nfl.json"
-    cached = jload(f, {})
+    cached = read_json_optional(f, {})
     if (cached.get("v") == PLAYERS_CACHE_V and cached.get("ts")
             and (time.time() - cached["ts"]) < cache_hours * 3600):
         return cached.get("players") or {}
-    pmap = get("/players/nfl") or {}
+    pmap = get("/players/nfl")
+    if not pmap:
+        # get() returns None only for a 404 / null body. `or {}` turned that
+        # into an EMPTY map stamped with a fresh timestamp, so every position,
+        # team and birth-date lookup came back blank for the next 20 hours and
+        # every mode sharing this cache published off it. Not caching is the
+        # whole fix: the next run asks again.
+        raise RuntimeError("Sleeper returned no player map (/players/nfl) — "
+                           "refusing to cache an empty one")
     players = {pid: {"exp": p.get("years_exp"),
                      "name": (p.get("first_name", "") + " " + p.get("last_name", "")).strip(),
                      "pos": p.get("position"),
@@ -301,16 +305,9 @@ def load_players_nfl(state_dir, cache_hours=20):
     return players
 
 
-def load_player_meta(state_dir, cache_hours=20):
-    """{pid: {exp, name, pos, dob}} — the rookie-class filter, and the rookie
-    pick corpus's name/pos that pick_value matches to gsis."""
-    return load_players_nfl(state_dir, cache_hours)
-
-
 def _last(name):
-    n = (name or "").lower().replace(".", "").replace("'", "").replace("-", " ")
-    n = re.sub(r"\s+(jr|sr|ii|iii|iv|v)$", "", n.strip())
-    return (n.split() or [""])[-1]
+    """The surname: the last word once names.norm_words has dropped a suffix."""
+    return (norm_words(name or "").split() or [""])[-1]
 
 
 def slot_wars(players, wars, season):
@@ -569,23 +566,23 @@ def mode_signals(args, t0):
     # the user->league expansion below, so a redraft lane never wanders into
     # dynasty leagues (or vice versa) no matter what a seed user also plays in.
     on_type = is_redraft if args.league_type == "redraft" else is_dynasty
-    registry = jload(sd / "registry.json", {})     # lid -> {counts, last_signals}
-    frontier = deque(jload(sd / "frontier.json", []) or args.seeds
+    registry = read_json_optional(sd / "registry.json", {})     # lid -> {counts, last_signals}
+    frontier = deque(read_json_optional(sd / "frontier.json", []) or args.seeds
                      or (REDRAFT_SEEDS if args.league_type == "redraft" else DEFAULT_SEEDS))
-    snapshots = jload(sd / "snapshots.json", {})   # lid -> {ts, players, starters, taxi}
+    snapshots = read_json_optional(sd / "snapshots.json", {})   # lid -> {ts, players, starters, taxi}
     # season-long start% accumulator: usage = started-weeks / rostered-weeks,
     # one observation per player per LIVE roster per FINISHED week (see
     # finished_week_obs). A single injured week barely moves it (and a
     # half-season absence rightly lowers it). Unlike roster%/taxi% (windowed to
     # "now"), this accumulates all season, reset at rollover.
     finished = finished_through(args.season_type, args.week)
-    acc_raw = jload(sd / "start_acc.json", {})
+    acc_raw = read_json_optional(sd / "start_acc.json", {})
     if acc_raw.get("season") != args.season:
         # a new season accumulates finished weeks from its first
         acc_raw = {"season": args.season, "acc": {}, "basis": "finished-weeks",
                    "from_week": 1}
     start_acc = acc_raw["acc"]                      # pid -> [started_obs, rostered_obs]
-    committed = jload(ROOT / args.signals_out, {})
+    committed = read_json_optional(ROOT / args.signals_out, {})
     if not start_acc:
         start_acc.update(recover_start_acc(committed, args.season))
         if start_acc:
@@ -636,13 +633,13 @@ def mode_signals(args, t0):
         # the old data/<season>/ path never existed again, so this guard was
         # silently a no-op: byes counted as "chose not to start him" and every
         # start_rate came back low.
-        byes = jload(DataDir(ROOT / "data") / str(args.season) / "byes.json", {})  # {team: week}
+        byes = read_json_optional(DataDir(ROOT / "data") / str(args.season) / "byes.json", {})  # {team: week}
     # who played each finished week: one global call a week, kept for the
     # season (a finished week does not change). A week the feed will not
     # answer for is None for this run: its lineups are not read, and the
     # league's week counter stays where it is until the feed is back.
     played_f = sd / "played.json"
-    played_raw = jload(played_f, {})
+    played_raw = read_json_optional(played_f, {})
     if played_raw.get("season") != args.season:
         played_raw = {"season": args.season, "weeks": {}}
     played = {int(w): set(pids) for w, pids in played_raw["weeks"].items()}
@@ -763,7 +760,7 @@ def mode_signals(args, t0):
         # of the league, not of the run that saw it — so the union is sound and
         # a cold start now only ever adds.
         counted_ids = {lid for lid, m in registry.items() if m.get("counts")}
-        prior_file = jload(ROOT / args.leagues_out, {})
+        prior_file = read_json_optional(ROOT / args.leagues_out, {})
         prior = set(prior_file.get("leagues", []))
         merged = sorted(counted_ids | prior)
         # The redraft lane filters AGGRESSIVELY (Max, 2026-09-01): a league
@@ -916,6 +913,20 @@ def mode_signals(args, t0):
             stopped = e
             break
         except Exception as e:
+            # A transport failure that outlived its retries (URLError and a 5xx
+            # are OSErrors, not RuntimeErrors) lands here as often as a bug
+            # does, and usually AFTER the registry was stamped "visited" a few
+            # lines into the try. Left stamped, the league read as fresh and was
+            # skipped for a whole cooldown with no snapshot to show for it —
+            # the same trap the branch above undoes. Undo it here too. It is
+            # NOT put back on the frontier: a league that fails every time
+            # would spin this loop until the deadline. A counted league comes
+            # back through the stale re-enqueue at the top of the next run, an
+            # uncounted one by being rediscovered.
+            if m is None:
+                registry.pop(lid, None)
+            else:
+                registry[lid] = m
             print(f"  skip {lid}: {e}", file=sys.stderr, flush=True)
         if time.time() - last_log >= args.log_every:
             hb(); last_log = time.time()
@@ -958,9 +969,24 @@ def mode_trades(args, t0):
     sd = Path(args.state)
     # lid -> {"ts": when, "wk": the last week fetched}. A bare float is the
     # old form (ts only) and reads as "no week known".
-    progress = jload(sd / "progress.json", {})
-    trades = jload(sd / "trades.json", {})         # tid -> trade
-    league_list = jload(ROOT / args.leagues_out, {}).get("leagues", [])
+    progress = read_json_optional(sd / "progress.json", {})
+    trades = read_json_optional(sd / "trades.json", {})         # tid -> trade
+    # RETENTION. The corpus used to be append-only, so the state grew all season
+    # and carried last season's trades into the next: every checkpoint, artifact
+    # and merge paid for trades nothing reads — dynasty_movers, the only
+    # consumer, scores a trailing 7-day window. Keep --trade-retain-days and
+    # drop the rest. The same cut applies on insert below: a league is re-asked
+    # for its last-walked week, so an aged-out trade would otherwise come
+    # straight back.
+    keep_from = (time.time() - args.trade_retain_days * 86400
+                 if args.trade_retain_days else 0)
+    n_loaded = len(trades)
+    trades = {tid: t for tid, t in trades.items() if tid_ts(tid) >= keep_from}
+    if n_loaded != len(trades):
+        print(f"[trades] retention {args.trade_retain_days:g}d: dropped "
+              f"{n_loaded - len(trades)} of {n_loaded} stored trades",
+              file=sys.stderr, flush=True)
+    league_list = read_json_optional(ROOT / args.leagues_out, {}).get("leagues", [])
     mine = [lid for lid in league_list
             if shard_of(lid, args.nshards) == args.shard
             and not fresh(trade_ts(progress.get(lid)), args.cooldown_days)]
@@ -981,46 +1007,51 @@ def mode_trades(args, t0):
     print(f"[trades] shard {args.shard}/{args.nshards}: {len(mine)} leagues due "
           f"of {len(league_list)}", file=sys.stderr, flush=True)
 
-    def flush():
-        # prune trades older than the window by their created week is unknown; keep
-        # a rolling cap by dropping leagues' contributions is complex — instead keep
-        # all deduped trades (corpus is append-only market history).
+    def flush(final=False):
+        # Checkpoints save STATE only — that is what a later run resumes from.
+        # The output shard is a second full copy of the same trades and nothing
+        # reads it before the upload step, so it is written once, at the end.
         jdump(sd / "progress.json", progress)
         jdump(sd / "trades.json", trades)
-        jdump(ROOT / (args.trades_out.replace(".json", f"_{args.shard}.json")),
-              {"generated": datetime.date.today().isoformat(), "shard": args.shard,
-               "nshards": args.nshards, "trades": list(trades.values())})
+        if final:
+            jdump(ROOT / (args.trades_out.replace(".json", f"_{args.shard}.json")),
+                  {"generated": datetime.date.today().isoformat(), "shard": args.shard,
+                   "nshards": args.nshards, "trades": list(trades.values())})
         return len(trades)
 
     deadline = t0 + args.max_minutes * 60 if args.max_minutes else None
     last_log = t0
     rate_limited = None
-    for lid in mine:
-        if deadline and time.time() >= deadline:
-            break
-        try:
-            prev = progress.get(lid)
-            first = prev.get("wk", 1) if isinstance(prev, dict) else 1
-            for wk in range(max(1, min(first, cur)), cur + 1):
-                for tx in (get(f"/league/{lid}/transactions/{wk}") or []):
-                    if tx.get("type") != "trade" or tx.get("status") != "complete":
-                        continue
-                    tid = tx.get("transaction_id")
-                    if tid and tid not in trades:
-                        trades[tid] = extract_trade(tx, args.season, lid)
-            progress[lid] = {"ts": time.time(), "wk": cur}
-            n_done += 1
-            if n_done % CHECKPOINT_EVERY == 0:
-                flush()
-        except RuntimeError as e:
-            # see mode_signals: flush + exit 0, or the CI cache save is lost
-            rate_limited = e
-            break
-        except Exception as e:
-            print(f"  skip {lid}: {e}", file=sys.stderr, flush=True)
-        if time.time() - last_log >= args.log_every:
-            hb(); last_log = time.time()
-    flush()
+    # try/finally: a cancelled run (SIGINT from Actions) still leaves the output
+    # shard for the upload step, as the per-checkpoint write used to.
+    try:
+        for lid in mine:
+            if deadline and time.time() >= deadline:
+                break
+            try:
+                prev = progress.get(lid)
+                first = prev.get("wk", 1) if isinstance(prev, dict) else 1
+                for wk in range(max(1, min(first, cur)), cur + 1):
+                    for tx in (get(f"/league/{lid}/transactions/{wk}") or []):
+                        if tx.get("type") != "trade" or tx.get("status") != "complete":
+                            continue
+                        tid = tx.get("transaction_id")
+                        if tid and tid not in trades and tid_ts(tid) >= keep_from:
+                            trades[tid] = extract_trade(tx, args.season, lid)
+                progress[lid] = {"ts": time.time(), "wk": cur}
+                n_done += 1
+                if n_done % CHECKPOINT_EVERY == 0:
+                    flush()
+            except RuntimeError as e:
+                # see mode_signals: flush + exit 0, or the CI cache save is lost
+                rate_limited = e
+                break
+            except Exception as e:
+                print(f"  skip {lid}: {e}", file=sys.stderr, flush=True)
+            if time.time() - last_log >= args.log_every:
+                hb(); last_log = time.time()
+    finally:
+        flush(final=True)
     if rate_limited:
         print(f"[trades] stopped early: {rate_limited}", file=sys.stderr, flush=True)
     hb("done")
@@ -1061,28 +1092,28 @@ def live_contrib(contrib, now, cooldown_days):
 
 def mode_drafts(args, t0):
     sd = Path(args.state)
-    progress = jload(sd / "progress.json", {})     # lid -> last_drafts ts
-    contrib = jload(sd / "contrib.json", {})       # lid -> {ts, startup:{pid:[pno]}, rookie:{...}}
+    progress = read_json_optional(sd / "progress.json", {})     # lid -> last_drafts ts
+    contrib = read_json_optional(sd / "contrib.json", {})       # lid -> {ts, startup:{pid:[pno]}, rookie:{...}}
     # did -> [league_id, season, kind] for every completed draft ever walked.
     # This was a bare set used only for dedup, which threw away the one fact
     # that makes the corpus joinable: WHICH league a draft belonged to. The
     # aggregate rookie corpus stays keyed "season|pick|pid" (it must — see
     # flush()), so this index is what lets a per-league question be asked of it
     # later. One row per draft, not per pick.
-    raw_seen = jload(sd / "seen_drafts.json", {})
+    raw_seen = read_json_optional(sd / "seen_drafts.json", {})
     seen_drafts = ({d: None for d in raw_seen} if isinstance(raw_seen, list)
                    else dict(raw_seen))          # migrate the old list form
     # Same cold-start recovery as the corpus below, and it must happen TOGETHER
     # with it: recovering picks without recovering which drafts produced them
     # would let this run re-walk those drafts and double their counts.
     if not seen_drafts:
-        seen_drafts = dict(jload(ROOT / args.draft_index_out, {}).get("drafts", {}))
+        seen_drafts = dict(read_json_optional(ROOT / args.draft_index_out, {}).get("drafts", {}))
         if seen_drafts:
             print(f"[drafts] cold start: recovered {len(seen_drafts)} walked drafts "
                   f"from {args.draft_index_out}", file=sys.stderr, flush=True)
     # rookie-pick corpus for Bridge A: "season|pick|pid" -> # drafts. Persistent
     # and NOT windowed — a completed rookie draft is a permanent historical fact.
-    rookie_corpus = jload(sd / "rookie_corpus.json", {})
+    rookie_corpus = read_json_optional(sd / "rookie_corpus.json", {})
     # ...and if the cache is cold, RECOVER IT FROM THE COMMITTED FILE rather
     # than starting from nothing. The state dir is a 7-day Actions cache; the
     # published corpus is in git. On 2026-08-09 a cache miss rebuilt this file
@@ -1093,7 +1124,7 @@ def mode_drafts(args, t0):
     # recovered corpus would double it. `seen_drafts` prevents that: a draft
     # walked before is skipped, so recovered rows are never re-incremented.
     if not rookie_corpus:
-        recovered = jload(ROOT / args.rookie_out, {}).get("picks", [])
+        recovered = read_json_optional(ROOT / args.rookie_out, {}).get("picks", [])
         for row in recovered:
             try:
                 season, pno, pid, _name, _pos, cnt = row
@@ -1107,10 +1138,10 @@ def mode_drafts(args, t0):
     # never needs re-fetching: its own history was walked in the same pass, and
     # completed drafts don't change. Keeps the backfill a one-time cost and lets
     # next season's league_id stop as soon as it reaches this season's.
-    seen_leagues = set(jload(sd / "seen_leagues.json", []))
-    league_list = jload(ROOT / args.leagues_out, {}).get("leagues", [])
+    seen_leagues = set(read_json_optional(sd / "seen_leagues.json", []))
+    league_list = read_json_optional(ROOT / args.leagues_out, {}).get("leagues", [])
     mine = [lid for lid in league_list if not fresh(progress.get(lid), args.cooldown_days)]
-    pmeta = load_player_meta(sd)                   # {pid: {exp, name, pos}}
+    pmeta = load_players_nfl(sd)                   # {pid: {exp, name, pos}}
     cur = int(args.season)
 
     def is_rookie_of(pid, dseason):
@@ -1339,13 +1370,13 @@ def mode_outcomes(args, t0):
     roster's homegrown share correctly counts a player it drafted in 2022.
     """
     sd = Path(args.state)
-    progress = jload(sd / "progress.json", {})       # entry lid -> last ts
-    rows = jload(sd / "rows.json", {})               # "lid|season" -> row
-    pmeta = load_player_meta(sd)                     # {pid: {exp, name, pos, dob}}
+    progress = read_json_optional(sd / "progress.json", {})       # entry lid -> last ts
+    rows = read_json_optional(sd / "rows.json", {})               # "lid|season" -> row
+    pmeta = load_players_nfl(sd)                     # {pid: {exp, name, pos, dob}}
     tier_idx, franchise_from = tier_index(pmeta)     # season tiers + career flag
     print(f"[outcomes] tier index: {len(tier_idx)} player-seasons, "
           f"{len(franchise_from)} franchise careers", file=sys.stderr, flush=True)
-    league_list = jload(ROOT / args.leagues_out, {}).get("leagues", [])
+    league_list = read_json_optional(ROOT / args.leagues_out, {}).get("leagues", [])
     mine = [lid for lid in league_list
             if shard_of(lid, args.nshards) == args.shard
             and not fresh(progress.get(lid), args.cooldown_days)]
@@ -1751,6 +1782,10 @@ def main():
                          "the same 12-team superflex format filter and writes "
                          "to the *_redraft.json outputs by default")
     ap.add_argument("--trade-weeks", type=int, default=18)
+    ap.add_argument("--trade-retain-days", type=float, default=30.0,
+                    help="trades: drop trades older than this from the state and "
+                         "the corpus (0 keeps everything). dynasty_movers reads a "
+                         "trailing 7 days, so this must stay above its --window-days")
     ap.add_argument("--shard", type=int, default=0, help="trades: this shard index")
     ap.add_argument("--nshards", type=int, default=1, help="trades: total shards")
     ap.add_argument("--commit-every", type=int, default=0,

@@ -97,9 +97,8 @@
 }
 .mox-body .mox-row .mox-n1 { font-weight: 400; color: var(--txt2); }
 .mox-body .mox-row.mox-on .mox-n1 { font-weight: 700; color: var(--txt); }
-/* the picker against data that predates the six-curve matrix: one curve to
-   choose from, said out loud by the caption above rather than by hiding the
-   list */
+/* the picker in a league that publishes no indices: nothing to choose, said
+   out loud by the caption above rather than by hiding the list */
 .mox-body .mox-row:disabled { cursor: default; }
 .mox-body .mox-row:disabled:hover { background: none; }
 .mox-body .mox-row:disabled .mox-n1 { color: var(--dim2); }

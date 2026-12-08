@@ -50,7 +50,7 @@ Method (settled with Max, 2026-08-20):
                    published seasons; unpublished rounds price at 0 (throw-in).
   * FAAB         : priced at 0, recorded in the trade's asset labels.
   * timestamps   : Sleeper transaction_ids are snowflakes; created_ms =
-                   (tid >> 22) + SNOWFLAKE_EPOCH_MS. Epoch fitted against our
+                   (tid >> 22) + crawl_schema.SNOWFLAKE_EPOCH_MS. Epoch fitted against our
                    own league's dumps (1,759 pairs, max error 1 ms).
 
 Inputs : data/trade_corpus.json, data/values.json, sleeper_data/players.json
@@ -59,19 +59,17 @@ Output : data/dynasty_movers.json — {"meta", "overpaid", "underpaid"}
          by pid (see write_recent); the player page's Recent trades section
 Usage  : python scripts/dynasty_movers.py [--window-days 7] [--min-n 0] [--min-value 2000]
 """
-import argparse, datetime, json, re, sys, time
+import argparse, datetime, re, sys, time
 from collections import defaultdict
 from pathlib import Path
 
-from crawl_schema import tep_class
-from ioutil import write_json
+from crawl_schema import tep_class, tid_ts as trade_ts
+from ioutil import read_json_optional, write_json
 import sleeper_http
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA, RAW = ROOT / "data", ROOT / "sleeper_data"
 
-# fitted, not documented by Sleeper — see module docstring
-SNOWFLAKE_EPOCH_MS = 1454362509301
 ORD = {1: "1st", 2: "2nd", 3: "3rd", 4: "4th", 5: "5th"}
 
 # generic (mid) round values only — a slotless external pick IS the midpoint
@@ -97,10 +95,6 @@ def pkg_value(faces):
     bites the quantity side of a trade."""
     vs = sorted((v for v in faces if v > 0), reverse=True)
     return vs[0] + sum(v * s_market(v) for v in vs[1:]) if vs else 0.0
-
-
-def load(p):
-    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
 
 
 # asset kind codes in the per-player trade rows: p player (key = pid),
@@ -170,10 +164,6 @@ def write_recent(out_dir, recent, ledger, players_meta, meta, per_player):
     return sum(len(b["players"]) for b in buckets.values())
 
 
-def trade_ts(tid):
-    return ((int(tid) >> 22) + SNOWFLAKE_EPOCH_MS) / 1000.0
-
-
 def build_pick_table(picks):
     """(season, round) -> KTC generic mid value, with season-decay fallback."""
     table = {}
@@ -210,6 +200,42 @@ def player_value(row, cls=""):
         if row.get(f):
             return float(row[f])
     return 0.0
+
+
+def fetch_tep_classes(lids, tep_map, tep_cache, get=None):
+    """Resolve each league's TE-premium class live, into both maps in place.
+    Returns (resolved, of which no longer exist).
+
+    Three outcomes, and each is handled as what it is:
+      * an answer, or Sleeper's "no such league" (sleeper_http.get returns None
+        ONLY for a 404 / null body) — both are CACHED. A deleted league has no
+        premium to read and prices at base, which is the "" class; leaving it
+        out of the cache re-fetched every dead league in the window on every
+        run, twelve runs a day.
+      * a rate limit (RuntimeError, after ten 429s and ~5 minutes of backing
+        off) — STOP. Carrying on asked the next league, and the next, each for
+        another five minutes, up to --max-fetch times.
+      * a transport failure that outlived its retries — skip this league and
+        leave it uncached, so the next run asks again.
+    Anything else is a bug and is not caught."""
+    get = get or sleeper_http.get
+    n_fetched = n_dead = 0
+    for lid in lids:
+        try:
+            lg = get(f"/league/{lid}", retry=sleeper_http.NARROW)
+        except RuntimeError as e:
+            print(f"::warning title=TE-premium lookups rate-limited::{e} — "
+                  f"stopped after {n_fetched} of {len(lids)}; the rest price at "
+                  f"base KTC this run and are asked again next run")
+            break
+        except sleeper_http.NARROW as e:
+            print(f"  skip league {lid}: {e}", file=sys.stderr)
+            continue
+        # "" is cached too — "no premium" is an answer
+        tep_map[lid] = tep_cache[lid] = tep_class(lg) if lg else ""
+        n_fetched += 1
+        n_dead += lg is None
+    return n_fetched, n_dead
 
 
 def main():
@@ -256,11 +282,11 @@ def main():
                          "first; 0 keeps every one (default %(default)s)")
     args = ap.parse_args()
 
-    corpus = load(DATA / "trade_corpus.json")
-    values = load(DATA / "values.json")
+    corpus = read_json_optional(DATA / "trade_corpus.json")
+    values = read_json_optional(DATA / "values.json")
     if not corpus or not values:
         sys.exit("missing data/trade_corpus.json or data/values.json")
-    players_meta = load(RAW / "players.json") or {}
+    players_meta = read_json_optional(RAW / "players.json") or {}
     # one value table per TE-premium class, built lazily — most corpora are
     # dominated by one or two classes
     _pv = {}
@@ -275,12 +301,15 @@ def main():
     # no lid and also price at the base column. Three layers, later wins:
     # the crawl's map, then data/tep_map.json — this script's own committed
     # cache, so a league is fetched live ONCE ever, not once per run.
-    tep_map = dict((load(DATA / "crawl_leagues.json") or {}).get("tep") or {})
-    tep_cache = load(DATA / "tep_map.json") or {}
+    tep_map = dict((read_json_optional(DATA / "crawl_leagues.json") or {}).get("tep") or {})
+    tep_cache = read_json_optional(DATA / "tep_map.json") or {}
     tep_map.update(tep_cache)
     pick_val = build_pick_table(values.get("picks") or {})
 
     trades = corpus["trades"]
+    if not trades:
+        # max() below would raise a bare ValueError; say what is actually wrong
+        sys.exit("data/trade_corpus.json holds no trades — nothing to score")
     if args.as_of == "corpus":
         as_of = max(trade_ts(t["tid"]) for t in trades)
     elif args.as_of == "now":
@@ -311,22 +340,13 @@ def main():
 
     # every league actually being scored gets a definite class NOW: the crawl
     # map answers what it can, and the remainder is one /league/<id> call each
-    # (NARROW retry — a dead league prices at base rather than killing the run)
     need = sorted({str(t["lid"]) for t in window if t.get("lid")} - set(tep_map))
     n_fetched = 0
     if need and not args.no_fetch:
-        for lid in need[:args.max_fetch]:
-            try:
-                lg = sleeper_http.get(f"/league/{lid}", retry=sleeper_http.NARROW)
-            except Exception:
-                continue
-            if lg:
-                # cache "" too — "no premium" is an answer, and not storing it
-                # meant re-fetching every non-TEP league every run
-                tep_map[lid] = tep_cache[lid] = tep_class(lg)
-                n_fetched += 1
-        print(f"TE premium: fetched {n_fetched} of {len(need)} unmapped leagues "
-              f"(cap {args.max_fetch}); cache now {len(tep_cache)}")
+        n_fetched, n_dead = fetch_tep_classes(need[:args.max_fetch], tep_map, tep_cache)
+        print(f"TE premium: resolved {n_fetched} of {len(need)} unmapped leagues "
+              f"({n_dead} no longer exist; cap {args.max_fetch}); "
+              f"cache now {len(tep_cache)}")
         if n_fetched:
             write_json(DATA / "tep_map.json", tep_cache, separators=(",", ":"))
 
@@ -417,7 +437,8 @@ def main():
                    key=lambda r: r["avg_pct"] or 0)[:args.top]
 
     out = {"meta": {"generated": datetime.date.today().isoformat(),
-                    "as_of": datetime.datetime.utcfromtimestamp(as_of).isoformat() + "Z",
+                    "as_of": datetime.datetime.fromtimestamp(
+                        as_of, datetime.timezone.utc).replace(tzinfo=None).isoformat() + "Z",
                     "window_days": args.window_days, "min_n": min_n,
                     "min_value": args.min_value,
                     "attribution": "centerpiece", "max_assets": args.max_assets,

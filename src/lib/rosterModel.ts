@@ -1,5 +1,5 @@
-import type { PickValues, Projection, Team } from "./types";
-import { DEFAULT_LINEUP, optimalLineup } from "./league";
+import type { PickValues, Team } from "./types";
+import { optimalLineup } from "./league";
 
 /**
  * Roster-level valuation shared across the board.
@@ -90,12 +90,16 @@ export const pickStream = (pv: PickValues, tier: string, round: number): number[
    this once held were retired when CVI replaced projected WAR in the grids
    (see the note on `rosterShapes`). It was the only reason `poolOf` touched
    `p.composite`. */
-interface PoolP { id: string; pos: string; age?: number }
+interface PoolP { id: string; pos: string }
 
-const poolOf = (t: Team, byPid: Map<string, Projection>): PoolP[] =>
+/** all `rosterShapes` reads of a projected player — the matrix row carries it,
+ *  so callers hand it the file they already hold for the WAR figures */
+export interface ShapePlayer { pid: string; name: string; pos: string }
+
+const poolOf = (t: Team, byPid: Map<string, ShapePlayer>): PoolP[] =>
   t.players.map(pid => byPid.get(pid))
-    .filter((p): p is Projection => !!p)
-    .map(p => ({ id: p.pid, pos: p.pos, age: p.age }));
+    .filter((p): p is ShapePlayer => !!p)
+    .map(p => ({ id: p.pid, pos: p.pos }));
 
 const STRENGTH_POS = ["QB", "RB", "WR", "TE"];
 
@@ -191,14 +195,14 @@ export interface RosterShape {
  * the same thing without a free parameter.
  */
 export function rosterShapes(
-  players: Projection[], teams: Team[],
+  players: ShapePlayer[], teams: Team[],
   idx: { cvi: Record<string, IndexEntry>; dvi: Record<string, IndexEntry> },
-  rosterPositions: string[] = DEFAULT_LINEUP,
+  rosterPositions: string[],
 ): Map<number, RosterShape> {
   const lineup = rankingLineup(rosterPositions);
   const byPid = new Map(players.map(p => [p.pid, p]));
   const dviOf = (id: string) => idx.dvi[id] ?? NO_ENTRY;
-  // cvi.json is built FROM projections.json, so coverage here is 1:1 and the
+  // the indices are built FROM the projected population, so coverage here is 1:1 and the
   // fallback never fires for a projected player. It matters for anyone rostered
   // without a projection, who correctly reads as no win-now value at all.
   const cviOf = (id: string) => idx.cvi[id] ?? NO_ENTRY;

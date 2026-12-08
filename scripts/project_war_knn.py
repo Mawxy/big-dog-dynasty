@@ -59,7 +59,7 @@ from collections import defaultdict
 from datetime import date
 from pathlib import Path
 
-from ioutil import atomic_write
+from ioutil import atomic_write, read_json_optional
 from leaguepaths import DataDir
 # The corpus is keyed by nflverse gsis_id; the SITE joins on Sleeper player ids.
 # Reuse project_war.py's matcher rather than writing a second one — it carries a
@@ -645,15 +645,14 @@ def main():
     # Hand corrections, keyed by gsis_id — see the file's own note. Keyed by ID
     # and never by name, for the reason the owner splits are keyed by roster_id:
     # the name is the thing being corrected, so it cannot also be the key.
-    aliases = {}
+    # Hand-edited, so the likeliest file here to pick up a typo — and a typo
+    # used to print one line and publish every comparable under his uncorrected
+    # name. Absent is fine (no corrections yet); unparseable stops the run.
     af = HIST / "name_aliases.json"
+    aliases = {k: v for k, v in read_json_optional(af, {}).items()
+               if not k.startswith("_") and isinstance(v, str) and v.strip()}
     if af.exists():
-        try:
-            aliases = {k: v for k, v in json.loads(af.read_text(encoding="utf-8")).items()
-                       if not k.startswith("_") and isinstance(v, str) and v.strip()}
-            print(f"name aliases: {len(aliases)}")
-        except (OSError, ValueError) as e:
-            print(f"  ! could not read {af.name}: {e}")
+        print(f"name aliases: {len(aliases)}")
 
     def shown(gsis):
         """The name to print for a comparable.

@@ -1,4 +1,4 @@
-import { indexKey, jl } from "./data";
+import { indexKey, jl, orAbsent } from "./data";
 
 /**
  * USAGE AND EFFICIENCY — the nflverse figures scripts/usage_stats.py puts on
@@ -109,7 +109,8 @@ export function loadUsage(seasons: string[]): Promise<UsageIndex> {
   const hit = cache.get(ck);
   if (hit) return hit;
   const pending = (async () => {
-    const files = await Promise.all(seasons.map(s => jl<UsageFile>(`${s}/usage.json`).catch(() => null)));
+    const files = await Promise.all(seasons.map(s =>
+      orAbsent(jl<UsageFile>(`${s}/usage.json`), null)));
     const byPlayer: UsageIndex["byPlayer"] = {};
     seasons.forEach((season, i) => {
       const f = files[i];

@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import type { CviFile, DviFile, IndexModelsFile, MatrixFile, ProjectionsFile } from "./types";
+import type { CviFile, DviFile, IndexModelsFile, MatrixFile } from "./types";
 import type { InSeason } from "./outlook";
 import { isInSeason, outlookY1 } from "./outlook";
 import type { Json } from "./useJson";
@@ -20,19 +20,13 @@ import { useModel } from "./model";
  * is free — no fetch, no spinner, no chance of a screen showing one curve while
  * its neighbour shows another. Fetching per curve would have inverted all three.
  *
- * WHY dvi.json STILL EXISTS. It is the default curve, it is what
- * validate_data checks index_models.json against, and it is the fallback below
- * for data built before this file did. Two publishers of one number is a real
- * risk, which is why the pipeline writes both from the same run and the
- * validator fails if they ever disagree.
- *
- * WHY THE FALLBACK IS NOT FETCHED UP FRONT. It used to be, unconditionally:
- * every screen that showed an index downloaded dvi.json and cvi.json (~76 KB
- * between them) alongside index_models.json and then read neither, because the
- * only branch that reads them is the one where index_models.json has FAILED.
- * `useJson(null)` means "nothing to fetch yet", so the fetch is now conditioned
- * on `mx.error` — the legacy path is unchanged the moment it is actually
- * needed, and costs nothing the rest of the time.
+ * NO FALLBACK TO dvi.json / cvi.json. There was one, for data built before
+ * index_models.json existed; every build writes the file now, so the branch
+ * could only fire on a failed request — and then it printed the DEFAULT curve's
+ * figures under whichever curve the reader had picked, with nothing to say so.
+ * A failed fetch is now `error`, and the figures are absent rather than wrong.
+ * (The pipeline still writes dvi.json: validate_data checks this file against
+ * it.)
  */
 function useIndexModels(): Json<IndexModelsFile> {
   const caps = useLeagueCaps();
@@ -42,49 +36,35 @@ function useIndexModels(): Json<IndexModelsFile> {
 }
 const NO_INDICES: Json<never> = { data: null, error: true, loading: false };
 
-/**
- * One implementation behind both `useDvi` and `useDviQuery`, so the fallback
- * fetch exists once per component rather than twice, and so `.loading` can
- * account for it: on the legacy path the board must not paint while the file
- * that carries its default sort column is still in flight.
- */
+/** one implementation behind both `useDvi` and `useDviQuery` */
 function useDviJson(): Json<DviFile> {
   const { curve } = useModel();
   const mx = useIndexModels();
-  // The fallback is a real path, not defensive noise: a deploy whose data
-  // predates index_models.json still renders, on the default curve, and the
-  // masthead control hides itself rather than offering six choices that all
-  // return the same numbers. It is REQUESTED only once that deploy is the one
-  // we are on — see the note above.
-  const caps = useLeagueCaps();
-  const flat = useJson<DviFile>(mx.error && caps.indices ? "dvi.json" : null, "leagueDaily");
   const data = useMemo(() => {
-    if (!mx.data) return mx.error ? flat.data : null;
+    if (!mx.data) return null;
     const players: DviFile["players"] = {};
     for (const [pid, r] of Object.entries(mx.data.players)) {
       const t = r.dvi[curve];
       if (t) players[pid] = { name: r.name, pos: r.pos, dvi: t[0], rank: t[1], pos_rank: t[2] };
     }
     return { generated: mx.data.generated, players };
-  }, [mx.data, mx.error, flat.data, curve]);
-  return { data, error: mx.error, loading: mx.loading || flat.loading };
+  }, [mx.data, curve]);
+  return { data, error: mx.error, loading: mx.loading };
 }
 
 function useCviJson(): Json<CviFile> {
   const { curve } = useModel();
   const mx = useIndexModels();
-  const caps = useLeagueCaps();
-  const flat = useJson<CviFile>(mx.error && caps.indices ? "cvi.json" : null, "leagueDaily");
   const data = useMemo(() => {
-    if (!mx.data) return mx.error ? flat.data : null;
+    if (!mx.data) return null;
     const players: CviFile["players"] = {};
     for (const [pid, r] of Object.entries(mx.data.players)) {
       const t = r.cvi[curve];
       if (t) players[pid] = { name: r.name, pos: r.pos, cvi: t[0], rank: t[1], pos_rank: t[2], ecr: r.ecr };
     }
     return { generated: mx.data.generated, format: mx.data.format, players };
-  }, [mx.data, mx.error, flat.data, curve]);
-  return { data, error: mx.error, loading: mx.loading || flat.loading };
+  }, [mx.data, curve]);
+  return { data, error: mx.error, loading: mx.loading };
 }
 
 export function useDvi(): DviFile | null { return useDviJson().data; }
@@ -116,26 +96,14 @@ export function useCviQuery(): Json<CviFile> { return useCviJson(); }
 export function useProjWar(): Record<string, number> | null {
   const { curve } = useModel();
   const mx = useJson<MatrixFile>(useLeagueCaps().projections ? "projections_matrix.json" : null);
-  // the pre-matrix fallback, requested only on the branch that reads it — the
-  // same gating `useDviJson` takes, for the same reason. projections.json is
-  // 265 KB and every screen with a WAR column was downloading it beside the
-  // matrix and then reading nothing out of it.
-  const flat = useJson<ProjectionsFile>(mx.error ? "projections.json" : null);
+  // null while the matrix is in flight AND when it failed: there is no second
+  // source to print under the picked curve's name (see the note at the top)
   return useMemo(() => {
-    if (mx.data) {
-      const out: Record<string, number> = {};
-      for (const r of mx.data.players) {
-        const t = r.totals?.[curve];
-        if (t != null) out[r.pid] = t;
-      }
-      return out;
-    }
-    if (!flat.data) return null;
-    // pre-matrix data: the scalar composite was the only curve there was
+    if (!mx.data) return null;
     const out: Record<string, number> = {};
-    for (const p of flat.data.players) out[p.pid] = p.total_comp;
+    for (const r of mx.data.players) out[r.pid] = r.totals[curve];
     return out;
-  }, [mx.data, flat.data, curve]);
+  }, [mx.data, curve]);
 }
 
 /**
@@ -151,25 +119,12 @@ export function useProjWar(): Record<string, number> | null {
 export function useProjWar1(): Record<string, number> | null {
   const { curve } = useModel();
   const mx = useJson<MatrixFile>(useLeagueCaps().projections ? "projections_matrix.json" : null);
-  // gated on the error branch, as above
-  const flat = useJson<ProjectionsFile>(mx.error ? "projections.json" : null);
   return useMemo(() => {
-    if (mx.data) {
-      const out: Record<string, number> = {};
-      for (const r of mx.data.players) {
-        const y1 = r[curve]?.[0];
-        if (y1 != null) out[r.pid] = y1;
-      }
-      return out;
-    }
-    if (!flat.data) return null;
-    // pre-matrix data: composite[0] is the same number scalar_composite[0]
-    // would carry (locked by tests/test_curves.py)
+    if (!mx.data) return null;
     const out: Record<string, number> = {};
-    for (const p of flat.data.players)
-      if (p.composite?.[0] != null) out[p.pid] = p.composite[0];
+    for (const r of mx.data.players) out[r.pid] = r[curve][0];
     return out;
-  }, [mx.data, flat.data, curve]);
+  }, [mx.data, curve]);
 }
 
 /** one player's year-1 figures, both ends of the split (see lib/outlook) */
@@ -208,39 +163,28 @@ const NO_OUTLOOK: Outlook1 = { rows: {}, inseason: null };
  * ten tenths of the projection, not fourteen.
  *
  * NO SECOND FETCH. It reads the same projections_matrix.json `useProjWar1`
- * does — one cached promise, one download — and takes the same pre-matrix
- * fallback, where there is no block and no banked figure and the outlook is
- * therefore the projection. So a caller can swap one for the other and, with
- * no `inseason` block in the data, render byte-identically.
+ * does — one cached promise, one download. With no `inseason` block in the
+ * data there is no banked figure and the outlook is the projection, so a
+ * caller can swap one hook for the other and render byte-identically.
  */
 export function useOutlook1(): Outlook1 {
   const { curve } = useModel();
   const mx = useJson<MatrixFile>(useLeagueCaps().projections ? "projections_matrix.json" : null);
-  // gated on the error branch, exactly as above
-  const flat = useJson<ProjectionsFile>(mx.error ? "projections.json" : null);
   return useMemo(() => {
-    if (mx.data) {
-      // a malformed or out-of-range block reads as no block at all, rather
-      // than as a reason to publish a prorated number nobody can defend
-      const blk = isInSeason(mx.data.meta.inseason) ? mx.data.meta.inseason : null;
-      const rows: Record<string, OutlookRow> = {};
-      for (const r of mx.data.players) {
-        const y1 = r[curve]?.[0];
-        if (y1 == null) continue;
-        // no row in the season summary is a REAL zero here — he has not
-        // dressed for anybody — which is what outlookY1 assumes too
-        const banked = blk ? (typeof r.banked === "number" ? r.banked : 0) : null;
-        rows[r.pid] = { y1, banked, outlook: outlookY1(y1, banked, blk) ?? y1 };
-      }
-      return { rows, inseason: blk };
-    }
-    if (!flat.data) return NO_OUTLOOK;
+    if (!mx.data) return NO_OUTLOOK;
+    // a malformed or out-of-range block reads as no block at all, rather
+    // than as a reason to publish a prorated number nobody can defend
+    const blk = isInSeason(mx.data.meta.inseason) ? mx.data.meta.inseason : null;
     const rows: Record<string, OutlookRow> = {};
-    for (const p of flat.data.players)
-      if (p.composite?.[0] != null)
-        rows[p.pid] = { y1: p.composite[0], banked: null, outlook: p.composite[0] };
-    return { rows, inseason: null };
-  }, [mx.data, flat.data, curve]);
+    for (const r of mx.data.players) {
+      const y1 = r[curve][0];
+      // no row in the season summary is a REAL zero here — he has not
+      // dressed for anybody — which is what outlookY1 assumes too
+      const banked = blk ? (typeof r.banked === "number" ? r.banked : 0) : null;
+      rows[r.pid] = { y1, banked, outlook: outlookY1(y1, banked, blk) ?? y1 };
+    }
+    return { rows, inseason: blk };
+  }, [mx.data, curve]);
 }
 
 /**

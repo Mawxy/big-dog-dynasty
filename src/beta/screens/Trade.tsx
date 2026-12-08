@@ -273,7 +273,7 @@ function Build() {
   // other width would read as a second product.
   const desktop = !useMobile("(max-width: 899px)");
 
-  const [st, set] = useBuildState(league.key || "default");
+  const [st, set] = useBuildState(league.key);
   /** phone only: whether the chip row is parked on "All offers". On desktop the
    *  loaded offer and the comparison are both on screen, so the control has
    *  nothing to do and is not rendered. */
@@ -764,9 +764,6 @@ function favor(a: number, b: number): Favor {
 
 type Measure = "market" | "dvi" | "cvi" | "war";
 const MEASURES: readonly Measure[] = ["market", "dvi", "cvi", "war"];
-const MEASURE_LABEL: Record<Measure, string> = {
-  market: "Adjusted KTC", dvi: "Adjusted DVI", cvi: "Adjusted CVI", war: "3yr WAR",
-};
 /** the figure the favor board shows for a measure — star adjusted, or the
  *  plain WAR sum */
 function measure(m: Measure, led: ReturnType<typeof tradeLedger>, warA: number, warB: number) {

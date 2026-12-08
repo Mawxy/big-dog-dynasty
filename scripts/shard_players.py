@@ -82,17 +82,12 @@ own.
 import argparse, json, sys
 from pathlib import Path
 
-from ioutil import atomic_write
+from ioutil import atomic_write, read_json_optional
 from leaguepaths import DataDir
 
 #: the fields of a KnnProjection the player page actually renders
 KNN_KEYS = ("n", "sim_med", "low", "high", "near")
 
-def load(p):
-    try:
-        return json.loads(Path(p).read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return None
 
 def by_pid(rows):
     """List-of-rows -> {pid: row}, skipping rows with no Sleeper id.
@@ -109,12 +104,12 @@ def main():
     # --out is the data ROOT; the shards belong to the league inside it
     out = DataDir(Path(args.out))
 
-    projf = load(out / "projections.json") or {}
-    sprojf = load(out / "proj_sleeper.json") or {}
-    mxf = load(out / "projections_matrix.json") or {}
-    knnf = load(out / "projections_knn_hybrid.json") or {}
+    projf = read_json_optional(out / "projections.json") or {}
+    sprojf = read_json_optional(out / "proj_sleeper.json") or {}
+    mxf = read_json_optional(out / "projections_matrix.json") or {}
+    knnf = read_json_optional(out / "projections_knn_hybrid.json") or {}
     years = ((projf.get("meta") or {}).get("years")) or []
-    pref = (load(out / "proj_preseason" / f"{years[0]}.json") or {}) if years else {}
+    pref = (read_json_optional(out / "proj_preseason" / f"{years[0]}.json") or {}) if years else {}
     pre = pref.get("players") or {}
     pre_at = (pref.get("meta") or {}).get("captured")
     blend_w = ((mxf.get("meta") or {}).get("blend_w")) or None
@@ -126,14 +121,14 @@ def main():
     mx = by_pid(mxf.get("players"))
     knn = {pid: {k: r[k] for k in KNN_KEYS if k in r}
            for pid, r in by_pid(knnf.get("players")).items()}
-    reachable = set(load(out / "players_min.json") or {})
+    reachable = set(read_json_optional(out / "players_min.json") or {})
     # THE USAGE FIGURES (Max, 2026-09-16): each season's usage.json
     # (usage_stats.py) folded into the shard as {season: row}, so the player
     # page's usage-and-efficiency table needs no per-season fetches
-    meta = load(out / "meta.json") or {}
+    meta = read_json_optional(out / "meta.json") or {}
     usage = {}
     for season in meta.get("seasons") or []:
-        u = load(out / season / "usage.json") or {}
+        u = read_json_optional(out / season / "usage.json") or {}
         for pid, row in u.items():
             usage.setdefault(pid, {})[season] = row
 

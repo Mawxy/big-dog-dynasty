@@ -118,7 +118,7 @@ export default function TeamRecords({ fkey, fr, seasons, fold = 10, bookTo }: {
       const ids = new Map<number, string>();
       for (const [k, f] of Object.entries(fr ?? {})) {
         const s = f.seasons.find(x => x.season === season);
-        if (s) ids.set(s.rid ?? Number(k), k);
+        if (s) ids.set(s.rid, k);
       }
       const mine = leagueWide ? [...ids.entries()] : [...ids.entries()].filter(([, k]) => k === fkey);
       if (!mine.length) return;
@@ -137,7 +137,7 @@ export default function TeamRecords({ fkey, fr, seasons, fold = 10, bookTo }: {
         const m = files.m[i];
         const wk = files.w[i];
         if (m) {
-          const ps = m.playoff_start || 15;
+          const ps = m.playoff_start;
           for (const e of m.teams[String(me)] ?? []) {
             const [w, pf, opp, pa] = e;
             // no opponent score = not played yet (or a bye): not a game
@@ -147,7 +147,7 @@ export default function TeamRecords({ fkey, fr, seasons, fold = 10, bookTo }: {
               season, wk: w, po: false, fk: myKey, team, opp: on, pf, pa,
               res: pf > pa ? "w" : pf < pa ? "l" : "t",
             });
-            for (const pid of e[4] ?? []) {
+            for (const pid of e[4]) {
               if (!pid || pid === "0") continue;
               const r = wk?.[pid]?.find(x => x[0] === w);
               // started and never scored a line: a start, not a record

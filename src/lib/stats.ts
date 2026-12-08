@@ -92,11 +92,6 @@ export const ord = (n: number) => {
   return n + (s[(v - 20) % 10] || s[v] || s[0]);
 };
 
-/** meter-fill width: share of `max`, clamped so a negative value reads 0%
- *  (was exported as `pct`, a name five files reused for four other things) */
-export const meterWidth = (v: number, max: number) =>
-  Math.round((Math.max(0, v) / max) * 100) + "%";
-
 /** a 0-1 rate as a whole-number percent string; null in, null out — callers
  *  pick their own null glyph (`rate(v) ?? "—"`) */
 export const rate = (v: number | null | undefined): string | null =>

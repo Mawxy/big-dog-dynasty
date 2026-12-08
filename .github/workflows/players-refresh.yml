@@ -7,9 +7,11 @@ name: Players map refresh (weekly)
 # id join below rather than the map itself: data-refresh.yml now keeps its OWN
 # date-keyed daily copy, because in-season a Tuesday map meant injury_status up
 # to seven days old, new players outside the WAR pool for a week, and lagging
-# NFL teams. The cache this job saves is now the daily pipeline's last-resort
-# fallback, not its source. sleeper_war.py still counts and reports whoever it
-# had to skip, so a stale map can't quietly move replacement level.
+# NFL teams. This job reads that same daily copy (2026-12-08): it used to
+# download the map itself and save a weekly entry as the daily pipeline's
+# "last-resort fallback", but that entry could never be restored — its key was
+# also a prefix of every daily key, and a daily entry is always newer — so the
+# only effect was a second 19 MB call on Wednesdays.
 #
 # Runs Wednesdays (moved from Tuesday 2026-10-06 for the defense grid below;
 # the map itself was "a day ahead of nothing in particular").
@@ -63,7 +65,23 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: requirements-ci.txt
+      # The SAME key and block as data-refresh.yml and the crawl-trades movers
+      # job — keep the three identical. Whichever runs first on a given UTC day
+      # pays for the fetch; the movers job (odd hours from 01:13) usually has.
+      - name: Day stamp for the player-map cache key
+        id: day
+        run: echo "d=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      - name: Restore/persist the Sleeper player map (daily)
+        id: pmap
+        uses: actions/cache@v4
+        with:
+          path: sleeper_data/players.json
+          key: players-nfl-daily-${{ steps.day.outputs.d }}
+      # No restore-keys: the ESPN join below should run on today's map or fetch
+      # it, never on an older one, and a failed fetch fails the job as it
+      # always did.
       - name: Download the player map
+        if: steps.pmap.outputs.cache-hit != 'true'
         run: python scripts/sleeper_pull.py --players-only --out sleeper_data
       - name: Report what landed
         run: |
@@ -73,16 +91,8 @@ jobs:
           d = json.loads(p.read_text())
           print(f"{len(d):,} players, {p.stat().st_size/1e6:.1f} MB")
           PY
-      # A unique key always saves; the daily job restores the newest match on
-      # the `players-nfl-` prefix. Same pattern the crawlers use for state.
-      - name: Cache the map for the daily runs
-        uses: actions/cache/save@v4
-        with:
-          path: sleeper_data/players.json
-          key: players-nfl-${{ github.run_id }}
-      # Fail-soft: a bad nflverse download must never cost the week its map,
-      # which is already cached above. A miss leaves last week's espn_ids.json
-      # in place, which is at worst a few rookies behind.
+      # Fail-soft: a miss leaves last week's espn_ids.json in place, which is
+      # at worst a few rookies behind.
       # PINNED — `pip install nflreadpy` unpinned is what took the nightly out
       # for three days in week 1 (see requirements-ci.txt). `-c` is pip's
       # constraints flag: it applies that file's pins to nflreadpy and whatever

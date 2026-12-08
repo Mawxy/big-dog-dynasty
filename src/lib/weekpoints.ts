@@ -1,5 +1,5 @@
 import type { BracketFile, Weekly } from "./types";
-import { indexKey, jl } from "./data";
+import { indexKey, jl, orAbsent } from "./data";
 
 /**
  * EVERY WEEK A PLAYER SCORED, across every season — the source for the
@@ -45,8 +45,9 @@ export function loadWeekPoints(seasons: string[]): Promise<WeekPointsIndex> {
 
   const pending = (async () => {
     const [weeklies, brackets] = await Promise.all([
-      Promise.all(seasons.map(s => jl<Weekly>(`${s}/weekly.json`).catch(() => null))),
-      Promise.all(seasons.map(s => jl<BracketFile>(`${s}/bracket.json`).catch(() => null))),
+      Promise.all(seasons.map(s => jl<Weekly>(`${s}/weekly.json`))),
+      // the season in progress has no bracket yet — the one tolerated absence
+      Promise.all(seasons.map(s => orAbsent(jl<BracketFile>(`${s}/bracket.json`), null))),
     ]);
 
     const byPlayer: WeekPointsIndex["byPlayer"] = {};

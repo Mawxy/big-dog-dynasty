@@ -28,7 +28,7 @@ adjust PROJ_URL / item parsing below — everything else is stable.
 
 Usage: python scripts/fetch_projections.py [--season 2026] [--league-id ...]
 """
-import argparse, datetime, json, sys, time
+import argparse, datetime, json, sys
 from collections import Counter, defaultdict
 from pathlib import Path
 from ioutil import atomic_write
@@ -43,7 +43,6 @@ from sleeper_http import get
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = DataDir(ROOT / "data")
-LEAGUE_ID = "1312221243742621696"          # Big Dog Dynasty (registry fallback)
 V1 = "https://api.sleeper.app/v1"
 PROJ_HOST = "https://api.sleeper.app"       # projections live off /v1
 POSITIONS = ["QB", "RB", "WR", "TE"]
@@ -131,14 +130,15 @@ def thin_week_positions(players, week, floor=MIN_WEEK_LINES):
 
 def default_league_id():
     """The registry default's CURRENT-season league_id — scoring settings must
-    come from the live season, and Sleeper mints a new id every year. Falls
-    back to the hardcoded id when the registry or field is absent."""
-    try:
-        reg = json.loads((ROOT / "data" / "leagues.json").read_text(encoding="utf-8"))
-        entry = next(l for l in reg["leagues"] if l["key"] == reg.get("default"))
-        return entry.get("currentLeagueId") or LEAGUE_ID
-    except (OSError, ValueError, KeyError, StopIteration):
-        return LEAGUE_ID
+    come from the live season, and Sleeper mints a new id every year.
+
+    No hardcoded id behind it: data/leagues.json is committed and
+    build_site_data.py writes currentLeagueId on every run, so a miss here is a
+    broken registry, and a baked-in id would quietly score next season's
+    projections under last season's league."""
+    reg = json.loads((ROOT / "data" / "leagues.json").read_text(encoding="utf-8"))
+    entry = next(l for l in reg["leagues"] if l["key"] == reg["default"])
+    return entry["currentLeagueId"]
 
 
 # ---------------------------------------------------------------- archive --
@@ -318,7 +318,6 @@ def main():
                     seen.add(pid)
                     if scored(item.get("stats") or {}):
                         has.add(pid)
-                time.sleep(0.2)
             print(f"  {pos}: {len(seen)} players seen · {len(has)} with a scored line")
             if args.debug_pid and str(args.debug_pid) in seen:
                 print(f"    -> {args.debug_pid} IS in weekly "
@@ -340,7 +339,6 @@ def main():
             print(f"\n  {pos}: {len(data)} items")
             for c, n in comp.most_common():
                 print(f"    {c:14} {n:>5} items · {real[c]:>5} scored · {adp[c]:>5} ADP-only")
-            time.sleep(0.3)
         return
 
     out = {}
@@ -430,7 +428,6 @@ def main():
                         # average (settled with Max, 2026-08-31) — a missing
                         # week here is a bye/absence, which is itself signal
                         wk_line[pid][str(wk)] = round(pts_w, 1)
-                time.sleep(0.2)
 
         n_wk = n_season = 0
         for pid in set(wk_n) | set(season_pts):
@@ -450,7 +447,6 @@ def main():
                 n_season += 1
 
         print(f"  {pos}: {n_wk} from weekly lines · {n_season} season-only")
-        time.sleep(0.3)
 
     dest = DATA / "proj_sleeper.json"
     # Every spring /state/nfl rolls to the new season before Sleeper publishes

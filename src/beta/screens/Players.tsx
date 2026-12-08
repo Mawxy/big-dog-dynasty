@@ -561,7 +561,7 @@ export interface StartedFor {
 }
 
 export function startsBy(mw: Matchups, teams: Team[], span?: WeekSpan | null) {
-  const ps = mw.playoff_start || 15;
+  const ps = mw.playoff_start;
   const name = new Map<number, string>(teams.map(t => [t.roster_id, t.team]));
   // roster -> [starts, first week started]
   const per = new Map<string, Map<number, [number, number]>>();
@@ -570,7 +570,7 @@ export function startsBy(mw: Matchups, teams: Team[], span?: WeekSpan | null) {
     for (const e of list) {
       if (e[0] >= ps) continue;                       // regular season only
       if (span && !inSpan(span, e[0])) continue;      // …and the week window
-      for (const pid of e[4] ?? []) {
+      for (const pid of e[4]) {
         // Sleeper writes "0" into a lineup slot nobody filled
         if (!pid || pid === "0") continue;
         const m = per.get(pid) ?? new Map<number, [number, number]>();
@@ -1946,9 +1946,10 @@ export default function Players() {
                             scores={weekPointsOf(wkPts, r.pid, played)}
                             loading={wkPts == null} />
                           : <HistDrawer r={r} season={oneSeason!} to={betaPath(`/player/${r.pid}`)}
-                            weekly={wkQ.data?.[r.pid] ?? null} loading={wkQ.loading}
+                            weekly={wkQ.data?.[r.pid] ?? null}
+                            loading={wkQ.loading || mwQ.loading}
                             absent={absQ.data?.[r.pid]}
-                            playoffStart={mwQ.data?.playoff_start ?? 15} wspan={wspan} />}
+                            playoffStart={mwQ.data?.playoff_start ?? null} wspan={wspan} />}
                     </td>
                   </tr>
                 )}
@@ -2345,12 +2346,15 @@ export function HistDrawer({ r, season, to, weekly, loading, absent, playoffStar
   loading: boolean;
   /** week -> "BYE" / "DNP" for this player, from the season's absence.json */
   absent?: Record<string, string>;
-  playoffStart: number;
+  /** null until the season's matchups.json has landed — nothing is in the
+   *  regular season until the file that says where it ends has */
+  playoffStart: number | null;
   /** the board's week window, when one is set: the figures are the window's,
    *  the fourteen-cell strip stays the whole season so the window has context */
   wspan?: WeekSpan | null;
 }) {
-  const inWin = (wk: number) => wk < playoffStart && (!wspan || inSpan(wspan, wk));
+  const inWin = (wk: number) =>
+    playoffStart != null && wk < playoffStart && (!wspan || inSpan(wspan, wk));
   // best REGULAR-SEASON week: the board's whole tense is the regular season, and
   // a playoff explosion under a "regular season" band would be the wrong week.
   const best = useMemo(() => {
@@ -2413,7 +2417,7 @@ export function HistDrawer({ r, season, to, weekly, loading, absent, playoffStar
           The classic board's own component, not a copy: a bye reads BYE at 75%
           and a genuinely missing week reads an em dash at 40%, and those two
           must not drift apart between the shells. */}
-      {weekly?.length ? (
+      {weekly?.length && playoffStart != null ? (
         <div className="plx-weeks">
           <div className="k">Week by week</div>
           <WeekGrid weeks={weekly.filter(w => w[0] < playoffStart)} absent={absent} />

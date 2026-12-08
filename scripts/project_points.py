@@ -101,7 +101,7 @@ import statistics
 from collections import defaultdict
 from pathlib import Path
 
-from ioutil import atomic_write, write_json
+from ioutil import atomic_write, read_json, write_json
 
 # numpy and scikit-learn are imported ON USE, never at module scope: everything
 # outside the fitting functions — file discovery, the loaders, the era level,
@@ -781,18 +781,13 @@ def write_site(out, last):
     the site can reach under one arm is reachable under this one."""
     import sys
     sys.path.insert(0, str(ROOT / "scripts"))
-    try:
-        from leaguepaths import DataDir
-        from project_war import build_meta_index, match_meta
-    except ImportError as e:
-        print(f"  ! site join skipped: {e}")
-        return
+    # both are this repo's own modules — there is no install to be missing
+    from leaguepaths import DataDir
+    from project_war import build_meta_index, match_meta
     data = DataDir(ROOT / "data")
-    try:
-        pmin = json.loads((data / "players_min.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError) as e:
-        print(f"  ! site join skipped: {e}")
-        return
+    # build_site_data writes it for every league and it is committed; a join
+    # that quietly skipped itself left the shards without this model's rows
+    pmin = read_json(data / "players_min.json")
     idx = build_meta_index()
     rows = {}
     for pid, v in pmin.items():
@@ -913,10 +908,14 @@ def write_projections(rows, last):
     else:
         raise SystemExit(f"  ! --site: {pfile.name} is not the scalar model's and no "
                          f"{sfile.name} exists — run project_war.py first")
-    try:
-        sproj = json.loads((data / "proj_sleeper.json").read_text(encoding="utf-8"))["players"]
-    except (OSError, ValueError, KeyError):
-        sproj = {}
+    # Raises like every other guard here (see the docstring). Read as {} when
+    # missing, the composite came out equal to the natural curve for every
+    # player — a published "composite" with no market line in it.
+    sfile_proj = data / "proj_sleeper.json"
+    if not sfile_proj.exists():
+        raise SystemExit(f"  ! --site: no {sfile_proj} — the composite needs Sleeper's "
+                         "line (run fetch_projections.py first)")
+    sproj = read_json(sfile_proj)["players"]
     H = HORIZON
     # before the pools are built: the two models have to be projecting the
     # same seasons or nothing below is publishable

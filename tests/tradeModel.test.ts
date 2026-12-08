@@ -67,7 +67,7 @@ import {
   type LedgerAsset, type PickIndexer, type ValueBridge,
 } from "../src/lib/tradeModel.ts";
 import {
-  currentPickClass, isSeasonSettled, lastSettledSeason, ridOf, seasonRow,
+  currentPickClass, isSeasonSettled, lastSettledSeason, seasonRow,
   settledSeasons,
 } from "../src/lib/seasons.ts";
 import { playedWeeks, projectedRecord } from "../src/lib/projRecord.ts";
@@ -620,12 +620,6 @@ test("seasonRow matches on the row's own rid, in both key schemes", () => {
   assert.equal(seasonRow(REDRAFT, "2026", 5)?.key, "1047524386078744576");
   assert.equal(seasonRow(REDRAFT, "2026", 11), null);
   assert.equal(seasonRow(null, "2025", 1), null);
-});
-
-test("ridOf prefers the row's rid and falls back to the key", () => {
-  assert.equal(ridOf("7", { rid: 3 }), 3);
-  assert.equal(ridOf("7"), 7);          // pre-`rid` dynasty data: key IS the rid
-  assert.equal(ridOf("7", null), 7);
 });
 
 /* ---- the rookie class drafting next -------------------------------------- */

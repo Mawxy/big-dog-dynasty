@@ -82,7 +82,7 @@ export default function TeamTransactions() {
   const team = teamsQ.data?.find(t => t.roster_id === rid) ?? null;
   // the franchise KEY: the roster id in a dynasty league, the owner's Sleeper
   // user_id in a redraft one. The log is keyed by it, never by the slot.
-  const fkey = team ? String(team.fkey ?? rid) : null;
+  const fkey = team ? team.fkey : null;
   const franchise = fkey != null ? frQ.data?.[fkey] ?? null : null;
 
   const all = useMemo<Row[]>(() => (franchise?.tx ?? [])
