@@ -726,7 +726,11 @@ def main():
     espn_ids = read_json_optional(espn_file, {})
 
     pmin = {}
-    for pid in used_ids:
+    # sorted: `used_ids` is a set, so this file used to come out in a different
+    # order every night. Anything downstream that keeps the first of two rows
+    # then changed its answer with the order, and the nightly diff of this file
+    # was the whole file.
+    for pid in sorted(used_ids):
         p = players.get(pid)
         if p:
             pmin[pid] = [f"{p.get('first_name','')} {p.get('last_name','')}".strip(),

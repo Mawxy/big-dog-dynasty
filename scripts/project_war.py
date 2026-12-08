@@ -86,19 +86,20 @@ def build_meta_index():
     idx = defaultdict(list)
     for r in csv.DictReader(open(ROOT / 'nfl_history' / 'players_meta.csv', encoding='utf-8')):
         n = norm(r['name'])
+        c = norm(r.get('common') or '')
         rec = (
             n,
             datetime.date.fromisoformat(r['birth_date']) if r['birth_date'] else None,
             int(r['draft_season']) if r['draft_season'] else None,
             int(r['draft_pick']) if r['draft_pick'] else 999,
-            r['gsis_id'])
+            r['gsis_id'],
+            c)      # the name people say; match_meta's tie-break, never returned
         idx[(n.split()[-1], r['pos'])].append(rec)
         # `common` is the name people say, and it is what Sleeper prints: "Jaylen
         # Warren" is Derrell Warren under `name`. It gets its OWN key rather than
         # joining the (last, pos) lists, because a second entry in one of those
         # would change what the singleton and tie-break paths in match_meta pick
         # for players who already match.
-        c = norm(r.get('common') or '')
         if c and c != n:
             idx[('common', c, r['pos'])].append(rec)
     return idx
@@ -125,12 +126,30 @@ MANUAL_NAMES = {
 MANUAL_BY_NORM = {norm(k): v for k, v in MANUAL_NAMES.items()}
 
 
+def _best(recs, said):
+    """One record out of several that tie on the legal name.
+
+    THE COMMON NAME BREAKS THE TIE FIRST (2026-12-08), then the youngest birth
+    date. nflverse lists three WRs whose legal name is Michael Thomas — common
+    names Mike (b. 1987), Michael (b. 1993, the Saints one) and Mike (b. 1994) —
+    and Sleeper carries the last two as "Michael Thomas" and "Mike Thomas".
+    Youngest-wins alone sent BOTH to the 1994 player: the Saints receiver was
+    projected off another man's birth date, draft slot and career, and the two
+    Sleeper ids then raced for one usage row, won by whichever happened to come
+    first in players_min.json that night. `said` is the name as Sleeper prints
+    it; a record that goes by exactly that name is the one being asked for.
+    When none does, or several do, the old rule decides among them."""
+    named = [r for r in recs if r[5] == said]
+    return max(named or recs, key=lambda r: r[1] or datetime.date.min)[1:5]
+
+
 def match_meta(name, pos, idx):
-    name = MANUAL_BY_NORM.get(norm(name), name)
+    said = norm(name)                 # before MANUAL rewrites it to the legal name
+    name = MANUAL_BY_NORM.get(said, name)
     n = norm(name); first, last = n.split()[0], n.split()[-1]
     cands = idx.get((last, pos), [])
     if len(cands) == 1:
-        return cands[0][1:]
+        return cands[0][1:5]
     # Tiered: exact full name > exact first name > nickname > 3-letter prefix.
     # The old single loose pass returned the FIRST prefix hit, which matched
     # Jameson Williams to a 1978-born "James Williams" (age 47 in projections,
@@ -142,14 +161,14 @@ def match_meta(name, pos, idx):
                  lambda cf, cn: cf == first,
                  lambda cf, cn: NICK.get(first) == cf,
                  lambda cf, cn: cf.startswith(first[:3])):
-        hits = [rest for cn, *rest in cands if test(cn.split()[0], cn)]
+        hits = [r for r in cands if test(r[0].split()[0], r[0])]
         if hits:
-            return max(hits, key=lambda h: h[0] or datetime.date.min)
+            return _best(hits, said)
     # Nothing under the legal name, so try the common one, exact only. It runs
     # last so that it can only fill a miss and never move an existing match.
-    hits = [rest for _, *rest in idx.get(('common', n, pos), [])]
+    hits = idx.get(('common', n, pos), [])
     if hits:
-        return max(hits, key=lambda h: h[0] or datetime.date.min)
+        return _best(hits, said)
     return None
 
 

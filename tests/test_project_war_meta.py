@@ -162,5 +162,34 @@ class SleeperSeasonTest(unittest.TestCase):
         self.assertEqual(log, "")
 
 
+class NamesakeTest(unittest.TestCase):
+    """Three nflverse WRs share the legal name Michael Thomas; Sleeper lists two
+    of them, as "Michael Thomas" and "Mike Thomas". Until 2026-12-08 the
+    youngest-wins tie-break sent both to the 1994 player, so the Saints receiver
+    carried another man's age, draft slot and history, and the two Sleeper ids
+    raced for one usage row. The ids asserted here are the ones Sleeper's own
+    player map gives for each of them.
+
+    Read from the committed nfl_history/players_meta.csv on purpose: the tie
+    only exists in the real table."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.idx = project_war.build_meta_index()
+
+    def test_each_thomas_gets_his_own_record(self):
+        michael = project_war.match_meta("Michael Thomas", "WR", self.idx)
+        mike = project_war.match_meta("Mike Thomas", "WR", self.idx)
+        self.assertEqual((michael[0].year, michael[3]), (1993, "00-0032765"))
+        self.assertEqual((mike[0].year, mike[3]), (1994, "00-0033114"))
+
+    def test_the_result_is_still_a_four_tuple(self):
+        """birth, draft season, pick, gsis — callers unpack exactly four; the
+        common name the index now carries for the tie-break stays inside."""
+        for name in ("Michael Thomas", "Mike Thomas", "Jaylen Warren"):
+            pos = "RB" if name == "Jaylen Warren" else "WR"
+            self.assertEqual(len(project_war.match_meta(name, pos, self.idx)), 4, name)
+
+
 if __name__ == "__main__":
     unittest.main()
