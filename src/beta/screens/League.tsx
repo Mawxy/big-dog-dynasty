@@ -30,6 +30,7 @@ import {
 import Moved from "../moved";
 import TeamRecords from "./TeamRecords";
 import { RecapBand, useHasRecap } from "./Recaps";
+import { JourneyBand } from "./Journeys";
 import { playedSlotCount, playedWeeks, weekFigures, weekGames, weekRows } from "../week";
 import {
   DynTable, dynNote, GapTable, MarketTable, marketNote, MODULE_MIN_VALUE,
@@ -327,8 +328,11 @@ function resultsWeekdays(now = new Date()) {
   return d === "Tue" || d === "Wed";
 }
 
-function WeekBands({ rosterSeason, standings }: {
+function WeekBands({ rosterSeason, standings, journey }: {
   rosterSeason: string;
+  /** the playoff journeys video row, drawn first on the days the finished
+   *  week leads the screen. League draws it under Playoff race otherwise. */
+  journey: ReactNode;
   /** the Standings module, placed by this component because its position
    *  follows the recap's (see the return) */
   standings: ReactNode;
@@ -868,12 +872,19 @@ function WeekBands({ rosterSeason, standings }: {
      screen, Standings is the next thing under it, ahead of Last week and This
      week. When the recap drops back down, Standings goes back to the bottom
      of this group. A league or a week with no recap published keeps Standings
-     at the bottom either way. */
+     at the bottom either way.
+
+     THE PLAYOFF VIDEO LEADS WITH THE RECAP (Max, 2026-12-15). On the same
+     Tuesday and Wednesday it is the first thing on the screen, above the
+     recap. From Thursday it moves down under the Playoff race band, which is
+     where CurrentView draws it. Both sides ask `resultsWeekdays()`, so it is
+     always in exactly one of the two places. */
+  const journeyTop = resultsWeekdays() ? journey : null;
   return lastWeekFirst
     ? hasRecap
-      ? <>{recapBlock}{standings}{lastWeekBlock}{thisWeekBlock}</>
-      : <>{lastWeekBlock}{thisWeekBlock}{standings}</>
-    : <>{thisWeekBlock}{recapBlock}{lastWeekBlock}{standings}</>;
+      ? <>{journeyTop}{recapBlock}{standings}{lastWeekBlock}{thisWeekBlock}</>
+      : <>{journeyTop}{lastWeekBlock}{thisWeekBlock}{standings}</>
+    : <>{journeyTop}{thisWeekBlock}{recapBlock}{lastWeekBlock}{standings}</>;
 }
 
 /* ---- the matchup drawer ------------------------------------------------- */
@@ -1697,7 +1708,8 @@ function CurrentView({ rosterSeason }: { rosterSeason: string }) {
           WeekBands places Standings: directly under the recap while the recap
           leads the screen, below both week modules otherwise. */}
       <WeekBands rosterSeason={rosterSeason}
-        standings={<Standings rosterSeason={rosterSeason} />} />
+        standings={<Standings rosterSeason={rosterSeason} />}
+        journey={<JourneyBand season={rosterSeason} banded />} />
 
       {/* ---- 2. playoff race --------------------------------------------- */}
       <Band label={`Playoff race · ${rosterSeason}`}
@@ -1707,6 +1719,9 @@ function CurrentView({ rosterSeason }: { rosterSeason: string }) {
              Teams lives on Standings now, the table it is the full version of. */
           ? <ViewAll to={betaPath("/playoffs")} label="Playoff machine →" />
           : undefined} />
+      {/* the playoff journeys video, once the recap no longer leads the screen
+          (WeekBands draws it at the top on Tuesday and Wednesday) */}
+      {!resultsWeekdays() && <JourneyBand season={rosterSeason} banded={false} />}
       {/* A FILE THAT DOES NOT EXIST IS NOT A SLOW ONE EITHER. The capability
           arm comes FIRST: in a league with no projections the fetch can only
           404, so "Loading projections…" would be permanent and a `DataError`

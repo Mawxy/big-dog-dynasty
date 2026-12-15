@@ -1,0 +1,18 @@
+/* ==========================================================================
+   PLAYOFF JOURNEYS VIDEO (screens/Journeys.tsx).
+
+   The weekly recap's headline row and drawer (`rcp-`, recaps.css), with a
+   portrait video in the drawer instead of an article. The player is capped to
+   the space between the masthead and the nav bar, so the whole 9:16 frame is
+   on screen without scrolling. Defines NO tokens. Prefixed `jrn-`.
+   ========================================================================== */
+
+/* the running time is a figure, so it is mono even inside a condensed label */
+.jrn-len { font: inherit; font-family: var(--mono); font-variant-numeric: tabular-nums; letter-spacing: 0; }
+
+.jrn-body { padding-top: 14px; padding-bottom: 14px; }
+.jrn-video {
+  display: block; margin: 0 auto; width: 100%; max-width: 420px; aspect-ratio: 9 / 16;
+  max-height: calc(100dvh - var(--masth) - var(--navh) - 28px);
+  background: var(--deep);
+}

@@ -19,6 +19,7 @@
 *.gif binary
 *.ico binary
 *.webp binary
+*.mp4 binary
 *.pdf binary
 *.woff binary
 *.woff2 binary
