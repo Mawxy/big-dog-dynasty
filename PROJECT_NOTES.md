@@ -129,11 +129,20 @@ fetch_values.py / fetch_ecr.py ──> data/values.json, values_history.json, ec
   instead of ~1.6 MB. Sharding runs **last** in the projection chain so a shard
   never pairs last night's curves with tonight's scalar. Written atomically per
   shard, pruned last.
-- **`insights.json`** (per-team verdicts on the league home and franchise
-  pages) **has no producer.** Hand-written 2026-07-20 from preseason
-  projections and hand-edited twice since (`fb5463c6`, 2026-09-08; `b4e7e99a`,
-  2026-10-14).
-  Decide: script, preseason ritual, or remove the band.
+- **`insights.json`** (the per-team written outlook on the team and franchise
+  pages) is **versioned** (2026-12-15). The source of truth is one markdown
+  file per insight update, `insights/<YYYY-MM-DD>.md`, and
+  `scripts/add_insights.py insights/<date>.md` packs it: `insights_history.json`
+  holds every version newest first, and `insights.json` is the newest alone in
+  the shape the site has always read, plus `meta.version` / `rev` / `label` /
+  `versions`. A version's id is its date; re-running a file replaces that
+  version and bumps `rev` only if the content changed. Never write
+  `insights.json` by hand or from a scratch script again. The six updates
+  before the packer (2026-07-20 through 2026-12-02) were backfilled from git
+  as `legacy: yes` files. `components/OutlookPanel` presents the newest and
+  opens the team's older ones under "Past outlooks", fetching the history
+  file only when that row is opened. The prose itself is still hand-written
+  (an "insight update"), from the board's data plus injury checks.
   Each team entry is `headline`, `head`, `text`. `headline` (Max, 2026-11-17)
   is the one line the team page shows before the outlook is opened
   (`components/OutlookPanel`), so every insight update writes one per team; an
@@ -767,8 +776,9 @@ describes the previous look, removed 2026-11-17, and not yet the mobile-first in
 ## Known caveats (tracked)
 
 1. All-time "Roster" column attributes players to their **current** owner only.
-2. `insights.json` is frozen hand-written prose — 2026-07-20, hand-edited
-   2026-09-08 (`fb5463c6`) and 2026-10-14 (`b4e7e99a`). No producer.
+2. `insights.json` is hand-written prose with no generator, refreshed by
+   hand as an "insight update". It is versioned and packed by
+   `scripts/add_insights.py` from `insights/*.md` (see Architecture).
 3. `projections_knn.json` (pre-`--space`, 2026-08-07), `projections_check.json`
    (2026-08-10), `projections_scalar.json` and `projections_points.json` (both
    last written 2026-10-07) and `nfl_history/projections_points.json` are tracked

@@ -817,6 +817,27 @@
   font: 600 13.5px/1 var(--ui); color: var(--txt);
 }
 .v3.mf .verdict.vfold .body { margin-top: 0; padding: 0 16px 16px; }
+/* past outlooks under the folded one (components/OutlookPanel): a full-width
+   row in the card, then each older outlook as a smaller headline row */
+.v3.mf .vpast { border-top: 1px solid var(--line); }
+.v3.mf .vpast-tog {
+  min-height: 48px; padding: 0 16px;
+  font: 600 14px/1 var(--ui); letter-spacing: 0; text-transform: none; color: var(--txt2);
+}
+.v3.mf .vpast-tog:hover { background: none; color: var(--txt2); }
+.v3.mf .vpast-tog:active, .v3.mf .vpast-head:active { background: var(--chip); }
+.v3.mf .vpast-n {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 7px;
+  border-radius: var(--r-pill); background: var(--chip);
+  font: 600 12.5px/1 var(--ui); font-variant-numeric: tabular-nums; color: var(--txt2);
+}
+.v3.mf .vpast-car { color: var(--dim); }
+.v3.mf .vpast-item { border-top: 1px solid var(--line); }
+.v3.mf .vpast-head { padding: 12px 16px 14px; }
+.v3.mf .vpast-head:hover { background: none; }
+.v3.mf .vpast-k { font: 500 12.5px/1.3 var(--ui); letter-spacing: 0; text-transform: none; color: var(--dim); }
+.v3.mf .vpast-hl { margin-top: 4px; font: 700 16px/1.25 var(--ui); letter-spacing: 0; text-transform: none; color: var(--txt); }
+.v3.mf .vpast .empty { padding: 14px 16px 16px; font: 400 14px/1.5 var(--ui); color: var(--dim); }
 .v3.mf .chart-label, .v3.mf .stat-k { font: 500 12.5px/1.2 var(--ui); color: var(--dim); }
 .v3.mf .stat-v { font: 700 24px/1.2 var(--ui); }
 .v3.mf .footnote { background: none; font: 400 12.5px/1.5 var(--ui); color: var(--dim); }

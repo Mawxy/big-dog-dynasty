@@ -668,8 +668,9 @@ export default function FranchisePage({ fkey, players, tab }:
             </div>
 
             {insight && (
-              <OutlookPanel key={fkey} insight={insight}
-                season={insights?.meta.season} generated={insights?.meta.generated} />
+              <OutlookPanel key={fkey} insight={insight} rid={curRid != null ? String(curRid) : undefined}
+                season={insights?.meta.season} generated={insights?.meta.generated}
+                versions={insights?.meta.versions} />
             )}
 
             {/* ---- roster ----

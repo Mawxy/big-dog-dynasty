@@ -1029,8 +1029,9 @@ export default function Team() {
               /* the verdict panel: prose that interprets the figures, on
                  --panel behind the accent rule, the same object as the
                  player page's Model read */
-              <OutlookPanel key={rid} insight={insight}
-                season={insights?.meta.season} generated={insights?.meta.generated} />
+              <OutlookPanel key={rid} insight={insight} rid={String(rid)}
+                season={insights?.meta.season} generated={insights?.meta.generated}
+                versions={insights?.meta.versions} />
             )}
 
             {/* ---- what moved ----

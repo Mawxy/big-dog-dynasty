@@ -509,12 +509,34 @@ export interface PlayerShard extends BankedRow {
   usage?: Record<string, import("./usage").UsagePhases>;
 }
 
-/** data/insights.json — written per-franchise outlooks, keyed by roster_id.
- *  `headline` is the one line the team page shows before the outlook is
- *  opened (components/OutlookPanel). */
+/** one team's written outlook. `headline` is the one line the team page shows
+ *  before the outlook is opened (components/OutlookPanel); `text` is its
+ *  paragraphs, separated by blank lines; `name` is what the team was called
+ *  the day it was written (absent in files older than the versioned packer). */
+export interface InsightTeam { head: string; headline: string; text: string; name?: string }
+
+/** data/insights.json — the NEWEST insight update, keyed by roster_id. Packed
+ *  by scripts/add_insights.py from insights/<date>.md; `version` is that
+ *  update's id (its date), `rev` counts corrections to it, and `versions` is
+ *  how many updates insights_history.json holds in all. */
 export interface Insights {
-  meta: { generated: string; season: number; note: string };
-  teams: Record<string, { head: string; headline: string; text: string }>;
+  meta: {
+    generated: string; season: number; note: string;
+    version?: string; rev?: number; label?: string; versions?: number;
+  };
+  teams: Record<string, InsightTeam>;
+}
+
+/** data/insights_history.json — every insight update, newest first. Fetched
+ *  only when a team page's "Past outlooks" row is opened. */
+export interface InsightsHistory {
+  schema: number;
+  versions: Array<{
+    id: string; generated: string; rev: number; season: number;
+    /** when in the season it was written: "after Week 12", "preseason" */
+    label: string; note: string;
+    teams: Record<string, InsightTeam>;
+  }>;
 }
 
 /** data/dvi.json — Dynasty Value Index, one 0-100 figure per player.
