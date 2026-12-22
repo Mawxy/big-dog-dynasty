@@ -14,16 +14,19 @@ import { useLeagueCaps } from "../../lib/caps";
 import { isSeasonSettled, seasonRowOf, settledSeasons } from "../../lib/seasons";
 import { playedWeeks as playedRegWeeks, projectedRecord } from "../../lib/projRecord";
 import { basisLabel, eliminatedFromPlayoffs } from "../../lib/playoffPicture";
+import { gameLabel, roundName } from "../../lib/playoffTree";
 import { useDraftOrder } from "../../lib/useDraftOrder";
 import { useProjWar1 } from "../../lib/useIndices";
 import { RouteLink } from "../../components/RouteLink";
 import PlayoffBracket from "../../components/PlayoffBracket";
+import MiniBracket from "../../components/MiniBracket";
 import { HonorSprite } from "../../components/HonorMarks";
 import TeamHonorMarks from "../../components/TeamHonorMarks";
 import { franchiseHonors, teamHonorTotals, useTeamHonors } from "../../lib/teamHonors";
 import DraftBoardGrid from "../../components/DraftBoardGrid";
 import { buildHistory } from "../../lib/draftHistory";
 import { useSeasonPhase, useStandingsQ } from "../model";
+import { usePlayoffs } from "../usePlayoffs";
 import {
   isStale, useLiveWeekFeed, useNflBoardFeed, type LiveSide, type Scoreboard,
 } from "../../lib/liveScores";
@@ -31,7 +34,7 @@ import Moved from "../moved";
 import TeamRecords from "./TeamRecords";
 import { RecapBand, useHasRecap } from "./Recaps";
 import { JourneyBand } from "./Journeys";
-import { playedSlotCount, playedWeeks, weekFigures, weekGames, weekRows } from "../week";
+import { playedPlayoffWeeks, playedSlotCount, playedWeeks, weekFigures, weekGames, weekRows } from "../week";
 import {
   DynTable, dynNote, GapTable, MarketTable, marketNote, MODULE_MIN_VALUE,
   useDynMovers, useGapRows, useMarketMovers,
@@ -364,6 +367,13 @@ function WeekBands({ rosterSeason, standings, journey }: {
   const oddsR = useJson<WeekOdds>(caps.odds ? `${resultSeason}/odds.json` : null).data;
   const weeklyR = useJson<Weekly>(`${resultSeason}/weekly.json`).data;
   const teamsR = useJson<Team[]>(`${resultSeason}/teams.json`).data;
+  /* THE PLAYOFF WEEKS ARE WEEKS TOO (Max, 2026-12-22: "how come this week and
+     last week has no schedule?"). Everything below stopped at the last
+     regular-season week, so from the day the playoffs began the band read "No
+     week scheduled". These are the same files with the playoff rounds' games
+     and lines filled in (lib/playoffTree), and the bracket they came from. */
+  const po = usePlayoffs(rosterSeason, teams, mwQ.data, oddsQ.data);
+  const poR = usePlayoffs(resultSeason, teamsR, mwR, oddsR);
   // the measured vig: a global file, one fit for every league, and only a
   // league with a line has anything to price with it
   const vig = useJson<VigModel>(caps.odds ? "data/vig_model.json" : null, "global").data;
@@ -380,7 +390,7 @@ function WeekBands({ rosterSeason, standings, journey }: {
 
   /* ---- this week -------------------------------------------------------- */
   /* THE WEEK IS A PICKER (Max, 2026-09-21). The band defaults to the week in
-     progress, and any regular-season week of the roster season can be chosen
+     progress, and any week of the roster season can be chosen
      from the band label: a scored week reads as its finals (the cards the
      Seasons screen draws), a week still to come as its pairings and whatever
      line odds.json holds for it. The pick is kept per season, so switching
@@ -390,26 +400,29 @@ function WeekBands({ rosterSeason, standings, journey }: {
     const mw = mwQ.data;
     if (!mw) return [] as number[];
     const ps = mw.playoff_start;
-    const s = new Set<number>(playedWeeks(mw));
+    const s = new Set<number>([...playedWeeks(mw), ...playedPlayoffWeeks(mw)]);
+    if (phase.playoffWeek != null) s.add(phase.playoffWeek);
     for (const w of Object.keys(mw.schedule ?? {}).map(Number)) if (w < ps) s.add(w);
     return [...s].sort((x, y) => x - y);
-  }, [mwQ.data]);
+  }, [mwQ.data, phase.playoffWeek]);
   const defaultWk = useMemo(() => {
     const mw = mwQ.data;
     if (!mw) return null;
     const ps = mw.playoff_start;
     // the week in progress, else the first week anyone is scheduled for
     const scheduled = Object.keys(mw.schedule ?? {}).map(Number).filter(w => w < ps).sort((a, b) => a - b);
-    return phase.week ?? scheduled[0] ?? null;
-  }, [mwQ.data, phase.week]);
+    return phase.week ?? phase.playoffWeek ?? scheduled[0] ?? null;
+  }, [mwQ.data, phase.week, phase.playoffWeek]);
   const pickedWk = pick && pick.season === rosterSeason && weekOpts.includes(pick.wk) ? pick.wk : null;
 
   const thisWeek = useMemo(() => {
-    const mw = mwQ.data;
+    const mw = po.mw;
     if (!mw) return null;
     const wk = pickedWk ?? defaultWk;
     if (wk == null) return null;
-    const line = oddsQ.data?.weeks[String(wk)] ?? {};
+    const line = po.odds?.weeks[String(wk)] ?? {};
+    // no league median in a playoff week: half the league is not playing for it
+    const post = wk >= mw.playoff_start;
     const lineOf = (rid: number) => ({
       rid, wp: line[String(rid)]?.wp ?? null, mu: line[String(rid)]?.mu ?? null, sd: line[String(rid)]?.sd ?? null,
     });
@@ -417,13 +430,18 @@ function WeekBands({ rosterSeason, standings, journey }: {
        rows beta/week.ts reads for Last week and Seasons. */
     const rows = weekRows(mw, wk);
     if (rows.length) {
-      const games = weekGames(rows).map(g => ({
+      const order = (g: { a: { rid: number }; b: { rid: number } }) => {
+        const i = po.bracket?.winners.findIndex(q => q.week === wk
+          && [q.t1, q.t2].includes(g.a.rid) && [q.t1, q.t2].includes(g.b.rid)) ?? -1;
+        return i < 0 ? 99 : i;
+      };
+      const games = weekGames(rows).sort((x, y) => (post ? order(x) - order(y) : 0)).map(g => ({
         a: { ...lineOf(g.a.rid), pts: g.a.pts as number | null, starters: g.a.starters },
         b: { ...lineOf(g.b.rid), pts: g.b.pts as number | null, starters: g.b.starters },
       }));
       const figs = rows.map(r => r.pts).sort((x, y) => x - y);
       const median = figs.length % 2 ? figs[(figs.length - 1) / 2] : (figs[figs.length / 2 - 1] + figs[figs.length / 2]) / 2;
-      return { wk, games, median, scored: true };
+      return { wk, games, median: post ? null : median, scored: true };
     }
     // A COPY, NOT THE CACHED ARRAY: `mw` is lib/data's shared fetch cache, and
     // the derived-pairings fallback used to push into `mw.schedule[wk]` itself
@@ -446,8 +464,8 @@ function WeekBands({ rosterSeason, standings, journey }: {
     const median = figs.length
       ? figs.length % 2 ? figs[(figs.length - 1) / 2] : (figs[figs.length / 2 - 1] + figs[figs.length / 2]) / 2
       : null;
-    return { wk, games, median, scored: false };
-  }, [mwQ.data, oddsQ.data, pickedWk, defaultWk]);
+    return { wk, games, median: post ? null : median, scored: false };
+  }, [po, pickedWk, defaultWk]);
 
   /* ---- live (Max, 2026-09-10) --------------------------------------------
      The week in progress, from Sleeper, once a minute: points so far on
@@ -519,13 +537,13 @@ function WeekBands({ rosterSeason, standings, journey }: {
 
   /** the league median of the points so far, while live */
   const liveMedian = useMemo(() => {
-    if (!isLive || !live || !thisWeek) return null;
+    if (!isLive || !live || !thisWeek || (phase.playoffStart != null && thisWeek.wk >= phase.playoffStart)) return null;
     const figs = thisWeek.games.flatMap(g => [g.a.rid, g.b.rid])
       .map(rid => live.sides[String(rid)]?.pts).filter((v): v is number => v != null)
       .sort((x, y) => x - y);
     if (!figs.length) return null;
     return figs.length % 2 ? figs[(figs.length - 1) / 2] : (figs[figs.length / 2 - 1] + figs[figs.length / 2]) / 2;
-  }, [isLive, live, thisWeek]);
+  }, [isLive, live, thisWeek, phase.playoffStart]);
 
   /* ---- slot by slot ------------------------------------------------------
      A side's starting lineup as the manager set it (matchups.set, or the live
@@ -614,11 +632,21 @@ function WeekBands({ rosterSeason, standings, journey }: {
      same computation the Seasons screen runs for any week (Max, 2026-09-15),
      so the two boards can never disagree about a week's figures. */
   const lastWeek = useMemo(() => {
-    const weeks = playedWeeks(mwR);
+    const weeks = [...playedWeeks(mwR), ...playedPlayoffWeeks(mwR)];
     const wk = weeks.length ? weeks[weeks.length - 1] : null;
     if (wk == null) return null;
-    return weekFigures(weekRows(mwR, wk), wk, oddsR, weeklyR, players);
-  }, [mwR, oddsR, weeklyR, players]);
+    let rows = weekRows(mwR, wk);
+    /* A PLAYOFF WEEK IS ITS BRACKET GAMES (2026-12-22). Sleeper scores all
+       twelve teams, the ones resting and the ones long out included, and the
+       top score of the round is not a team that was not in it. */
+    const post = mwR != null && wk >= mwR.playoff_start;
+    if (post && poR.bracket) {
+      const inIt = new Set(poR.bracket.winners.filter(g => g.week === wk).flatMap(g => [g.t1, g.t2]));
+      rows = rows.filter(r => inIt.has(r.rid));
+    }
+    const figs = weekFigures(rows, wk, poR.odds, weeklyR, players);
+    return figs && { ...figs, round: post ? poR.bracket ? roundName(poR.bracket, wk) : "Playoffs" : null };
+  }, [mwR, poR, weeklyR, players]);
 
   const seasonsRoute = (season: string, wk: number) => betaPath(`/seasons/${season}/${wk}`);
   const twSeason = rosterSeason;
@@ -651,6 +679,11 @@ function WeekBands({ rosterSeason, standings, journey }: {
           : "Schedule · no line posted for this week yet"} />
       {mwQ.error ? <DataError what="Schedule didn't load" />
         : !thisWeek ? <div className="empty">{mwQ.loading ? "Loading…" : "No week scheduled."}</div> : (
+        <>
+        {po.bracket && phase.playoffStart != null && thisWeek.wk >= phase.playoffStart && (
+          <MiniBracket bracket={po.bracket} week={thisWeek.wk}
+            to={g => `${seasonsRoute(twSeason, g.week)}/${g.t1}`} />
+        )}
         <div className="lgx-games">
           {(isLive ? liveMedian : thisWeek.median) != null && (
             <div className="lgx-median">
@@ -734,6 +767,11 @@ function WeekBands({ rosterSeason, standings, journey }: {
                 onClick={() => setOpenGame(isOpen ? null : key)}>
                 {side(g.a, la, mlA, aWon, false, lmlA)}
                 <div className="mid">
+                  {/* what a playoff week's game is for: the round, a placing,
+                      or the consolation bracket */}
+                  {gameLabel(po.bracket, thisWeek.wk, g.a.rid, g.b.rid) && (
+                    <span className="k lgx-rnd">{gameLabel(po.bracket, thisWeek.wk, g.a.rid, g.b.rid)}</span>
+                  )}
                   {/* live: the margin so far over the pregame spread, so the
                       read is "up 8, was favored by 3" */}
                   {thisWeek.scored && g.a.pts != null && g.b.pts != null ? (
@@ -803,6 +841,7 @@ function WeekBands({ rosterSeason, standings, journey }: {
             ];
           })}
         </div>
+        </>
       )}
     </>
   );
@@ -812,7 +851,7 @@ function WeekBands({ rosterSeason, standings, journey }: {
   const lastWeekBlock = (
     <>
       <Band label={lastWeek ? `Last week · ${lwSeason} wk ${lastWeek.wk}` : "Last week"}
-        note="Regular season" />
+        note={lastWeek?.round ?? "Regular season"} />
       {/* FOUR EVEN CELLS over the four position blocks below (`.lgx-even`),
           so the two rows read as one grid. THE THREE FIGURES THAT EARN A
           COLOUR (Max, 2026-09-08): the top score is the week's positive, the
@@ -848,8 +887,9 @@ function WeekBands({ rosterSeason, standings, journey }: {
         </div>
       )}
       {/* the week's best at each position, bench or starter — the same four
-          blocks the season and all-time views carry, scoped to one week */}
-      {lastWeek && (
+          blocks the season and all-time views carry, scoped to one week.
+          weekly.json stops at the regular season, so a playoff week has none */}
+      {lastWeek && !lastWeek.round && (
         <PosLeaders
           leaders={POSITIONS.map(pos => {
             const t = lastWeek.posTop[pos];

@@ -1,3 +1,4 @@
+import { playoffWeekOf } from "../lib/playoffTree";
 import { useMemo } from "react";
 import type {
   Franchises, Matchups, PickValues, PicksOwned, Team, TradesFile, Values,
@@ -192,6 +193,10 @@ export function useSeasonPhase() {
        *  Null in the offseason and null once the playoffs start, both of which
        *  are states rather than weeks. */
       week: offseason || playoffs ? null : Math.max(...played) + 1,
+      /** the playoff week to be played next; null outside the playoffs. Kept
+       *  apart from `week`, which stays a regular-season week for everyone who
+       *  reads it as one (Max, 2026-12-22). */
+      playoffWeek: playoffWeekOf(mw),
       playoffStart: ps,
       loading: mw == null,
     };

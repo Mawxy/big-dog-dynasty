@@ -109,6 +109,11 @@ export default function PlayoffBracket({ season, bracket }: { season: string; br
     const feeder = r1.find(g => g.w != null && sides.includes(g.w)) ?? null;
     return { semi: s, bye, feeder };
   }).sort((a, b) => (seedOf(a.bye) ?? 99) - (seedOf(b.bye) ?? 99));
+  /* A ROUND STILL BEING PLAYED FEEDS NOBODY YET (2026-12-22): with reseeding
+     the winner's opponent is not known, so its games take the open slots,
+     4 v 5 across from the 1 seed, rather than vanishing. */
+  const loose = r1.filter(g => !legs.some(l => l.feeder === g)).reverse();
+  for (const l of legs) if (!l.feeder) l.feeder = loose.shift() ?? null;
 
   const game = (g: BracketGame, cls?: string) =>
     <GameCard season={season} bracket={bracket} g={g} cls={cls} />;

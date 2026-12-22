@@ -127,6 +127,11 @@ export interface WeekOdds {
      *  built before 2026-12-01 */
     rounds?: number[];
   };
+  /** the playoff weeks still to be played: each roster's projected total and
+   *  spread, with no opponent, because the pairing may not be drawn when the
+   *  file is written. lib/playoffTree.withPlayoffLines pairs them. Absent in
+   *  data built before 2026-12-22. */
+  playoffs?: Record<string, Record<string, { mu: number; sd: number }>>;
 }
 
 /** [season, week, text] */

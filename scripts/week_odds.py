@@ -240,7 +240,8 @@ def season_odds(season, ld, raw_root, sproj):
     # So each round's week gets the same line an upcoming regular-season week
     # gets, best projected lineup included, and season_sim prices a round on
     # its own week. They never enter `weeks`: the bracket's pairings are not
-    # known, so there is no matchup to quote. Only while the title is open,
+    # known, so there is no matchup to quote; main() publishes the unplayed
+    # ones beside it under `playoffs`. Only while the title is open,
     # which is also what keeps today's projections off a finished season.
     n_po = int((league.get("settings") or {}).get("playoff_teams") or 6)
     po_weeks = ([ps + i for i in range(bracket_rounds(n_po))]
@@ -530,6 +531,17 @@ def run_bracket(field, seed_of, game, on_round=None):
     return alive[0], alive[1]
 
 
+def upcoming_playoffs(mw, po_lines):
+    """The playoff weeks not scored yet, as {week: {rid: {mu, sd}}}, once the
+    regular season is over. Empty before then: a playoff line quoted in
+    October is a game nobody has."""
+    scored = {e[0] for lst in mw["teams"].values() for e in lst}
+    if mw.get("playoff_start", 15) - 1 not in scored:
+        return {}
+    return {str(wk): {str(r): {"mu": mu, "sd": sd} for r, (mu, sd) in line.items()}
+            for wk, line in sorted((po_lines or {}).items()) if wk not in scored}
+
+
 def season_sim(mw, odds_weeks, league, seed=1, po_lines=None, bracket=None):
     """Monte-Carlo the rest of the season off the same per-week lines.
 
@@ -710,6 +722,15 @@ def main():
         # the season simulation rides the same lines, through the bracket,
         # until the title is decided
         po = got.pop("po", None)
+        # THE PLAYOFF WEEKS STILL TO PLAY, WITHOUT AN OPPONENT (Max, 2026-12-22).
+        # The site quotes a line on each playoff game, and it knows the pairing
+        # before this file does: Sleeper draws a round a day or so after the
+        # last one ends. So each side's total and spread is published and
+        # playoffTree.ts prices the game. Never a scored week: these are
+        # today's projections and its games have been played.
+        up = upcoming_playoffs(read_json_optional(ld / s / "matchups.json"), po)
+        if up:
+            got["playoffs"] = up
         sim = season_sim(read_json_optional(ld / s / "matchups.json"), wks,
                          read_json(raw_root / s / "league.json"),
                          po_lines=po,

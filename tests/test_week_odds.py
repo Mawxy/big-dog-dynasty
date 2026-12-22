@@ -19,7 +19,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 from week_odds import (best_lineup, bracket_rounds, decided_games,   # noqa: E402
                        first_round_byes, pos_stats,
                        run_bracket, season_odds, season_sim,
-                       snapshot_projections, snapshot_week, title_open)
+                       snapshot_projections, snapshot_week, title_open,
+                       upcoming_playoffs)
 from playoff_wpa import shrink                          # noqa: E402
 
 
@@ -639,6 +640,20 @@ class TestTitleOnThePath(unittest.TestCase):
         self.assertIsNone(season_sim(mw, odds, lg, bracket=wb))
         # and mid-season data with a decided final is not simulated either
         self.assertIsNone(season_sim(*sim_inputs(), bracket=wb))
+
+
+class TestUpcomingPlayoffs(unittest.TestCase):
+    """The lines published for playoff weeks nobody has drawn yet."""
+    LINES = {15: {1: (120.0, 24.0)}, 16: {1: (125.0, 25.0)}}
+
+    def test_a_scored_week_is_not_quoted(self):
+        mw = {"playoff_start": 15, "teams": {"1": [[14, 90.0], [15, 100.0]]}}
+        self.assertEqual(upcoming_playoffs(mw, self.LINES),
+                         {"16": {"1": {"mu": 125.0, "sd": 25.0}}})
+
+    def test_nothing_before_the_regular_season_is_over(self):
+        mw = {"playoff_start": 15, "teams": {"1": [[13, 90.0]]}}
+        self.assertEqual(upcoming_playoffs(mw, self.LINES), {})
 
 
 if __name__ == "__main__":

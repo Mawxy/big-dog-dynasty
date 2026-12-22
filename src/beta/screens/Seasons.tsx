@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import type { BracketFile, Franchises, Matchups, Team, WeekOdds, Weekly } from "../../lib/types";
 import { useJson } from "../../lib/useJson";
@@ -14,6 +14,8 @@ import ScopeControl, { type ScopeSeason, type ScopeSel } from "../Scope";
 import { PosLeaders, SlotDrawer, useFranchiseIndex, type SlotEntry } from "./League";
 import { playedPlayoffWeeks, playedSlotCount, playedWeeks, weekFigures, weekGames, weekRows, type WeekGame, type WeekRow } from "../week";
 import { useSeasonPhase } from "../model";
+import { usePlayoffs } from "../usePlayoffs";
+import { roundName as roundOf } from "../../lib/playoffTree";
 import { LiveMatchup, LiveWeek } from "./SeasonsLive";
 import { FutureMatchup, FutureWeek } from "./SeasonsFuture";
 import "./league.css";
@@ -83,13 +85,15 @@ export default function Seasons() {
   const isCurrent = season === rosterSeason;
 
   const mwQ = useJson<Matchups>(`${season}/matchups.json`);
-  const mw = mwQ.data;
+  const mwFile = mwQ.data;
   const caps = useLeagueCaps();
-  const odds = useJson<WeekOdds>(caps.odds ? `${season}/odds.json` : null).data;
+  const oddsFile = useJson<WeekOdds>(caps.odds ? `${season}/odds.json` : null).data;
   const weeklyQ = useJson<Weekly>(`${season}/weekly.json`);
   const weekly = weeklyQ.data;
   const teams = useJson<Team[]>(`${season}/teams.json`).data;
-  const bracket = useJson<BracketFile>(`${season}/bracket.json`).data;
+  // the season's files with the playoff rounds filled in as far as they are
+  // known, so a bracket in progress draws before Sleeper's own is on file
+  const { bracket, mw, odds } = usePlayoffs(season, teams, mwFile, oddsFile);
   const fr = useJson<Franchises>("franchises.json").data;
   /* THE PROJECTIONS AS THEY STOOD AT KICKOFF (Max, 2026-09-28):
      proj_snapshot.py's record, week -> pid -> points. The matchup page puts
@@ -105,8 +109,8 @@ export default function Seasons() {
      live feed (SeasonsLive.tsx) with an estimated WAR, and the League card's
      "Full matchup →" lands on a page instead of "No game for that team". */
   const seasonPhase = useSeasonPhase();
-  const liveWk = isCurrent && seasonPhase.week != null && !weeks.includes(seasonPhase.week)
-    ? seasonPhase.week : null;
+  const nowWk = seasonPhase.week ?? seasonPhase.playoffWeek;
+  const liveWk = isCurrent && nowWk != null && !weeks.includes(nowWk) ? nowWk : null;
   /* EVERY WEEK STILL TO COME (Max, 2026-09-28): the schedule's regular-season
      weeks that are neither played nor live — pairings and the pregame line
      (SeasonsFuture.tsx). Only the roster season has any. */
@@ -174,7 +178,7 @@ export default function Seasons() {
               onClick={() => nav(betaPath(`/seasons/${season}/${w}`))}>W{w}</button>
           ))}
           {hasPlayoffs && (
-            <button type="button" className={playoffs ? "on" : ""}
+            <button type="button" className={playoffs || (wk != null && wk >= mw.playoff_start) ? "on" : ""}
               onClick={() => nav(betaPath(`/seasons/${season}/playoffs`))}>Playoffs</button>
           )}
         </div>
@@ -183,7 +187,9 @@ export default function Seasons() {
       {mwQ.error ? <DataError what="Season didn't load" />
         : !mw ? <div className="empty">Loading…</div>
         : playoffs ? (
-          <Playoffs season={season} mw={mw} bracket={bracket} odds={odds} nameOf={nameOf} ptsOf={ptsOf} />
+          <Playoffs season={season} mw={mw} bracket={bracket} odds={odds} nameOf={nameOf} ptsOf={ptsOf}
+            next={liveWk != null && liveWk >= mw.playoff_start
+              ? <LiveWeek season={season} wk={liveWk} mw={mw} weekly={weekly} odds={odds} teams={teams} nameOf={nameOf} /> : null} />
         ) : wk != null && wk === liveWk ? (
           mid != null
             ? <LiveMatchup season={season} wk={wk} rid={mid} mw={mw} weekly={weekly} teams={teams} nameOf={nameOf} />
@@ -601,7 +607,9 @@ function Matchup({ season, wk, rid, mw, odds, weekly, nameOf, ptsOf, proj, nfl }
    THE PLAYOFFS — the bracket, then each round's games
    ======================================================================== */
 
-function Playoffs({ season, mw, bracket, odds, nameOf, ptsOf }: {
+function Playoffs({ season, mw, bracket, odds, nameOf, ptsOf, next }: {
+  /** the round to be played next, in the season being played */
+  next: ReactNode;
   season: string; mw: Matchups; bracket: BracketFile | null | undefined;
   odds: WeekOdds | null | undefined;
   nameOf: (rid: number) => string; ptsOf: PtsOf;
@@ -615,9 +623,8 @@ function Playoffs({ season, mw, bracket, odds, nameOf, ptsOf }: {
   /** the round each playoff week decides, named from the end: the last week
    *  is the Final, the one before it the Semifinals, then Quarterfinals */
   const roundName = (wk: number) => {
-    const wks = bracket
-      ? [...new Set(bracket.winners.filter(g => g.p == null || g.p === 1).map(g => g.week))].sort((a, b) => a - b)
-      : weeks;
+    if (bracket) return roundOf(bracket, wk);
+    const wks = weeks;
     const fromEnd = wks.length - 1 - wks.indexOf(wk);
     return fromEnd === 0 ? "Final" : fromEnd === 1 ? "Semifinals" : fromEnd === 2 ? "Quarterfinals" : `Round ${wks.indexOf(wk) + 1}`;
   };
@@ -649,6 +656,7 @@ function Playoffs({ season, mw, bracket, odds, nameOf, ptsOf }: {
       <Band label="Bracket" note={bracket ? "tap a game for its lineups" : "no bracket file for this season"} />
       {bracket ? <PlayoffBracket season={season} bracket={bracket} />
         : <div className="empty">{weeks.length ? "The bracket has not been built for this season." : "No playoff week has been played."}</div>}
+      {next}
       {weeks.map(wk => {
         const rows = weekRows(mw, wk);
         const games = weekGames(rows);

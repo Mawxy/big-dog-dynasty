@@ -557,3 +557,41 @@ button.lgx-all { background: none; border: 0; padding: 0; cursor: pointer; }
 }
 /* the rule changes under this row: max PF above it, round lost below */
 .lgx-draft tbody tr.cut td { border-bottom: 2px solid var(--rule-2); }
+
+
+/* ---- the playoffs at a glance (Max, 2026-12-22) --------------------------
+   components/MiniBracket: three columns that fit a phone whole. Each round's
+   games share its height evenly, so a game lands level with the middle of the
+   two that feed it, and the lines are drawn off the cells: a stub out of every
+   game but the final, a stub into every game but the first round, and the
+   upright joining a pair of semifinals. */
+.pmini { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 14px; padding: 10px var(--v3pad) 14px; max-width: 760px; }
+.pmini-c { display: flex; flex-direction: column; min-width: 0; }
+.pmini-h { padding-bottom: 6px; font: 600 12px/1.25 var(--cond); color: var(--dim); }
+.pmini-h span { display: block; font-weight: 400; font-variant-numeric: tabular-nums; }
+.pmini-c.on .pmini-h { color: var(--txt); }
+.pmini-g { flex: 1; display: grid; grid-auto-rows: 1fr; }
+.pmini-x { display: flex; flex-direction: column; justify-content: center; position: relative; padding: 4px 0; }
+.pmini-b { display: block; background: var(--band); border: 1px solid var(--rule); color: inherit; text-decoration: none; }
+.pmini-c.on .pmini-b { border-color: var(--dim); }
+a.pmini-b:hover { background: var(--sel); text-decoration: none; }
+a.pmini-b:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+.pmini-s { padding: 6px 8px; }
+.pmini-s + .pmini-s { border-top: 1px solid var(--rule); }
+.pmini-s .nm { display: block; font: 600 12px/1.25 var(--sans); color: var(--txt); overflow-wrap: anywhere; }
+.pmini-s .mt { display: flex; justify-content: space-between; gap: 4px; margin-top: 2px; font: 400 12px/1.25 var(--sans); font-variant-numeric: tabular-nums; color: var(--dim); }
+.pmini-s .pt { font-weight: 600; }
+.pmini-s.won .pt { color: var(--acc); }
+.pmini-s.lost .nm, .pmini-s.tbd .nm { color: var(--dim); font-weight: 400; }
+.pmini-c:not(:last-child) .pmini-x::after,
+.pmini-c:not(:first-child) .pmini-x::before {
+  content: ""; position: absolute; top: 50%; width: 7px; border-top: 1px solid var(--dim2);
+}
+.pmini-c:not(:last-child) .pmini-x::after { right: -7px; }
+.pmini-c:not(:first-child) .pmini-x::before { left: -7px; }
+.pmini-c:nth-last-child(2) .pmini-g { position: relative; }
+.pmini-c:nth-last-child(2) .pmini-g::after {
+  content: ""; position: absolute; right: -7px; top: 25%; bottom: 25%; border-right: 1px solid var(--dim2);
+}
+/* what a playoff game is for, over the line in the card's middle */
+.lgx-game .mid .k.lgx-rnd { margin-bottom: 4px; color: var(--txt2); }

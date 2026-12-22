@@ -18,7 +18,7 @@ import { PLAYOFF_TEAMS } from "./playoffMachine";
 const winsOf = (t: Team) => t.wins + 0.5 * t.ties;
 
 /** the league's seeding rule: wins, then points for. Index order, best first. */
-function standingOrder(teams: Team[]): number[] {
+export function standingOrder(teams: Team[]): number[] {
   return teams.map((_, i) => i)
     .sort((x, y) => winsOf(teams[y]) - winsOf(teams[x]) || teams[y].fpts - teams[x].fpts);
 }

@@ -603,7 +603,7 @@ those files exist, so the local result is 857 / 0 skipped.
 | File | What it locks |
 |---|---|
 | `test_war_engine.py` | 108-slot pool, dedicated-before-flex, replacement = best-left-out, WAA sums to 0 per position, weekly sigma, VoWP ladder, every branch of the played rule; `player_pos` (a core `position`, else the first core `fantasy_positions` entry); `save` is atomic |
-| `test_week_odds.py` | pregame only; week 1 without a snapshot unpriced; `--snapshot` first-write-wins; absent from a snapshot = 0.0 in both paths; the season sim's generic bracket (any field size, clamped not crashing); each round priced on its own week's line; decided playoff games taken as played, None once a champion is crowned |
+| `test_week_odds.py` | pregame only; week 1 without a snapshot unpriced; `--snapshot` first-write-wins; absent from a snapshot = 0.0 in both paths; the season sim's generic bracket (any field size, clamped not crashing); each round priced on its own week's line; decided playoff games taken as played, None once a champion is crowned; `playoffs` holds only unscored playoff weeks |
 | `test_playoff_wpa.py` | Shapley efficiency, win-share totals, round weights, MVP vs MVP+; the padded `week_NN` file names |
 | `test_playoff_war.py` | sigma imported from the regular season, elimination games only; the padded `week_NN` file names |
 | `test_value_stack.py` | DVI / CVI shares and weights, Bridge B isotonic monotonicity and seed season, Bridge A board and outcome rule, `index_models.json`'s `format` stamp |

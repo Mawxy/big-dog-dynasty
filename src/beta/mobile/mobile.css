@@ -1134,6 +1134,12 @@
 }
 .v3.mf .lgx-game .mid .k { font: 500 11px/1.2 var(--ui); color: var(--dim); }
 .v3.mf .lgx-game .mid .v { font: 600 13px/1.3 var(--ui); }
+.v3.mf .lgx-game .mid .k.lgx-rnd { font-weight: 600; color: var(--txt2); }
+
+/* the playoffs at a glance, in the same cards as the games under it */
+.v3.mf .pmini-b { border-color: transparent; border-radius: var(--r-ctl); background: var(--card); overflow: hidden; }
+.v3.mf .pmini-c.on .pmini-b { border-color: var(--dim2); }
+.v3.mf .pmini-s + .pmini-s { border-top-color: var(--line); }
 
 /* the matchup's lineups open under it, as the same card continued */
 .v3.mf .lgx-drawer {
