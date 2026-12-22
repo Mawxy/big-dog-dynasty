@@ -72,8 +72,14 @@
    rule in five stylesheets without restating them. */
 .v3.mf, .v3.mf * { letter-spacing: 0 !important; }
 .v3.mf * { text-transform: none !important; }
-/* a figure is tabular whichever rule set its font */
-.v3.mf { font-variant-numeric: tabular-nums; }
+/* a figure is tabular whichever rule set its font. On every element and
+   !important, like the two rules above and for the same reason: set once on
+   `.v3.mf` it reached almost nothing, because the `font:` shorthand resets
+   font-variant-numeric and nearly every rule below sets its type with the
+   shorthand. Measured 2026-12-22: not one figure in a League table was
+   tabular, so a column of right-aligned scores had a ragged left edge and
+   "151.2" was narrower than "155.3". */
+.v3.mf, .v3.mf * { font-variant-numeric: tabular-nums !important; }
 
 .v3.mf a { text-decoration: none; }
 .v3.mf a:hover { text-decoration: none; }
@@ -281,6 +287,10 @@
 }
 .v3.mf .band-side { flex: 1 1 100%; flex-direction: column; align-items: flex-start; gap: 6px; }
 .v3.mf button.dband { border-left: 0; border-right: 0; border-bottom: 0; }
+.v3.mf .dband-go {
+  display: flex; align-items: center; min-height: 36px;
+  padding: 0 var(--v3pad) 6px; font: 600 13.5px/1.2 var(--ui);
+}
 
 .v3.mf .tnote { font: 400 12.5px/1.5 var(--ui); color: var(--dim); text-wrap: pretty; }
 .v3.mf .tnote.screen { padding: 14px var(--v3pad) 24px; }
@@ -1565,6 +1575,12 @@
 }
 .v3.mf .trx-chip.on, .v3.mf .trx-fil.on { background: var(--txt); border-color: var(--txt); color: var(--bg); }
 .v3.mf .trx-chip.on .x { color: var(--bg); }
+/* the two-button pill: the pill has no padding of its own, each button is a
+   full 36px target and the remove is as wide as it is tall */
+.v3.mf .trx-chip.duo { padding: 0; }
+.v3.mf .trx-chip .sel { min-height: 34px; padding: 0 4px 0 14px; }
+.v3.mf .trx-chip .x { min-width: 36px; min-height: 34px; padding: 0 12px 0 8px; font-size: 16px; line-height: 1; }
+.v3.mf .trx-chip .sel:focus-visible, .v3.mf .trx-chip .x:focus-visible { outline-offset: -2px; border-radius: var(--r-pill); }
 .v3.mf .trx-chip.add { border-style: dashed; border-color: var(--rule-2); color: var(--acc); }
 .v3.mf .trx-fils { justify-content: flex-start; gap: 8px; }
 
@@ -1939,3 +1955,54 @@
 .v3.mf .lgx-draft tbody tr.cut td { border-bottom: 2px solid var(--rule-2); }
 .v3.mf .v3tbl td .lgx-st { font: 600 13px/1.2 var(--ui); letter-spacing: 0; text-transform: none; }
 .v3.mf .lgx-draft .idc-s .tg, .v3.mf tr.lgx-out .idc-s .tg { white-space: nowrap; }
+
+/* ---- League: what a 375px screen showed (2026-12-22) -----------------------
+   THE STAT FOLDED UNDER A RECORD IS ONE LINE. `.lgx-wrap` lets every sub-line
+   wrap, which is right for a manager's name and wrong for "155.3 ppg": the
+   phone's 18% column holds 55px of text, the digits are proportional, and so
+   "151.2 ppg" fitted while "155.3 ppg" broke after the figure. Half the rows
+   of Standings and the Playoff race were a line taller than the other half
+   for no reason a reader could see. It may run a pixel or two into the cell's
+   own left padding, which is empty.
+   A tag never breaks mid-phrase either, in any row of these tables: "Lost
+   quarterfinal" drops to its own line whole, as "Eliminated" already did. */
+.v3.mf .lgx-wrap td .idc-s.r.lgx-phone { white-space: nowrap; }
+.v3.mf .lgx-wrap .idc-s .tg { white-space: nowrap; }
+
+/* THE WHOLE TILE IS ITS ONE CONTROL. "Show ▾" and "Show all →" were 16px tall
+   targets inside a 44px tile that held nothing else to press. The control's
+   hit area is stretched over the tile; what it looks like does not change. */
+.v3.mf .lgx-count { position: relative; }
+.v3.mf .lgx-count .go::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+
+/* A SECTION'S WAY OUT REACHES `--tap`. The "All recaps →" / "Teams →" links
+   draw 28px tall; the hit area takes the other 16px from the air around
+   them, so no band grows. */
+.v3.mf .lgx-all { position: relative; }
+.v3.mf .lgx-all::after { content: ""; position: absolute; inset: -8px -6px; }
+
+/* A sheet takes focus when it opens (beta/ui.tsx `Sheet`) so a keyboard starts
+   inside it. The sheet itself is not a control and draws no ring for it. */
+.v3.mf .v3-sheet:focus, .v3.mf .v3-sheet:focus-visible { outline: none; }
+
+/* ---- a scrolled-to section clears the masthead ---------------------------
+   The masthead is sticky and nothing told the scroller: every "On this page"
+   jump on a player, team or franchise page (scrollIntoView, block start) put
+   the section's band heading at y 0, under 52px of masthead, so the reader
+   arrived at a section whose title was hidden. One rule on the scroller
+   covers those, a recap opened by address, and a control brought into view by
+   the Tab key. --masth lives on .v3.mf, below the root, so the height is
+   restated: keep it in step with --masth above. */
+:root { scroll-padding-top: calc(60px + env(safe-area-inset-top, 0px)); }
+
+/* ---- small targets, full-size reach ---------------------------------------
+   Controls drawn small on purpose (a text link in a band, a 32px remove in a
+   narrow basket, the week picker) keep their look and take a hit area the
+   size of a thumb: the same ::after reach `.lgx-all` got above. */
+.v3.mf .pm-clr, .v3.mf .plx-keybtn, .v3.mf .trx-favor .vb, .v3.mf .v3-side .asset .x { position: relative; }
+.v3.mf .pm-clr::after, .v3.mf .plx-keybtn::after { content: ""; position: absolute; inset: -8px -6px; }
+.v3.mf .trx-favor .vb::after { content: ""; position: absolute; inset: -12px -8px; }
+.v3.mf .v3-side .asset .x::after { content: ""; position: absolute; inset: -6px; border-radius: inherit; }
+/* a form control under 16px makes iOS Safari zoom the whole page on focus,
+   and it stays zoomed after the picker closes */
+.v3.mf .lgx-wkpick, .v3.mf .plx-wkpick { min-height: 40px; font-size: 16px; }

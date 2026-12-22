@@ -141,7 +141,8 @@ export default function Partners() {
   const identity = useIdentity();
   const file = useJson<TradesFile>("trades.json");
   const frQ = useJson<Franchises>("franchises.json");
-  const teams = useJson<Team[]>(`${rosterSeasonOf(league)}/teams.json`).data;
+  const teamsQ = useJson<Team[]>(`${rosterSeasonOf(league)}/teams.json`);
+  const teams = teamsQ.data;
   const played = usePlayed();
   const trades = useMemo(() => (file.data ? file.data.trades : null), [file.data]);
   const fr = frQ.data;
@@ -219,7 +220,9 @@ export default function Partners() {
     return sortBy(list, r => r.f[s.sort], s.dir);
   }, [stats, teams, s.sort, s.dir]);
 
-  if (file.error || frQ.error) return <DataError what="Trades didn't load" />;
+  // rosters too: `rows` waits on them, and a failure not named here read
+  // "Loading trades…" forever
+  if (file.error || frQ.error || teamsQ.error) return <DataError what="Trades didn't load" />;
   if (!rows || !stats) return <div className="empty">Loading trades…</div>;
 
   const total = (trades ?? []).filter(t => t.sides.length >= 2).length;
@@ -245,10 +248,10 @@ export default function Partners() {
           <tr>
             {/* the name column is what the figures leave it */}
             <th className="t">Manager</th>
-            <Th id="n" label="Trades" sort={s.sort} onSort={s.onSort} width="12%" />
-            <Th id="in" label="WAR in" sort={s.sort} onSort={s.onSort} width="15%" />
-            <Th id="out" label="WAR out" sort={s.sort} onSort={s.onSort} width="16%" />
-            <Th id="net" label="Net" sort={s.sort} onSort={s.onSort} width="18%" />
+            <Th id="n" label="Trades" sort={s.sort} dir={s.dir} onSort={s.onSort} width="12%" />
+            <Th id="in" label="WAR in" sort={s.sort} dir={s.dir} onSort={s.onSort} width="15%" />
+            <Th id="out" label="WAR out" sort={s.sort} dir={s.dir} onSort={s.onSort} width="16%" />
+            <Th id="net" label="Net" sort={s.sort} dir={s.dir} onSort={s.onSort} width="18%" />
           </tr>
         </thead>
         <tbody>

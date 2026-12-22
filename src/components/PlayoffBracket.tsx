@@ -35,9 +35,12 @@ export function GameCard({ season, bracket, g, cls, caption, style }: {
   const nameOf = (rid: number | null) =>
     rid == null ? "—" : bracket.names[String(rid)] ?? `Roster ${rid}`;
   const seedOf = (rid: number | null) => (rid == null ? null : bracket.seeds[String(rid)] ?? null);
-  // a card with no team on the near side opens nothing, so it is not a
-  // control and must not become a tab stop
-  const act = g.t1 != null;
+  // a card opens its game, and a game needs both sides: a slot still waiting
+  // on a team opens nothing, so it is not a control, not a tab stop, and
+  // does not dress as one. (It was active on the near side alone, so a bye
+  // seed's semifinal was a button to "No game for that team", and an empty
+  // Final still took the pointer, the hover border and the tooltip.)
+  const act = g.t1 != null && g.t2 != null;
   const go = () => act && nav(lp(`/weekly/${season}/${g.week}/${g.t1}`));
   const side = (rid: number | null, pts: number | null) => (
     <div className={`bside ${rid != null && g.w === rid ? "won" : ""}`}>
@@ -47,10 +50,10 @@ export function GameCard({ season, bracket, g, cls, caption, style }: {
     </div>
   );
   return (
-    <div className={`bgame tap${cls ? ` ${cls}` : ""}`} style={style}
-      title={`Open the week ${g.week} matchup`}
+    <div className={`bgame${act ? " tap" : ""}${cls ? ` ${cls}` : ""}`} style={style}
+      title={act ? `Open the week ${g.week} matchup` : undefined}
       tabIndex={act ? 0 : undefined} role={act ? "button" : undefined}
-      onClick={go}
+      onClick={act ? go : undefined}
       onKeyDown={act ? e => {
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); }
       } : undefined}>

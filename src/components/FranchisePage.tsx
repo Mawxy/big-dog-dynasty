@@ -552,10 +552,16 @@ export default function FranchisePage({ fkey, players, tab }:
      the named headline, DVI · CVI spelled out on line two. Group bands keep
      their totals — all three figures labeled, since a phone has no column
      headers to name them. */
-  const groupTot = (rs: RosterRow[]) =>
-    `WAR ${rs.some(r => r.hasWar) ? fmtWar(rs.reduce((s, r) => s + r.war, 0)) : "—"}`
-    + ` · DVI ${fmt(rs.reduce((s, r) => s + (r.dvi ?? 0), 0), 0)}`
-    + ` · CVI ${fmt(rs.reduce((s, r) => s + (r.cvi ?? 0), 0), 0)}`;
+  /* A TOTAL OF NOTHING IS A DASH, NOT A ZERO. DVI and CVI summed `?? 0`
+     unguarded, so a group with no index at all (every group in a league that
+     publishes none, and every past season) read "DVI 0 · CVI 0" directly
+     above records printing "DVI — · CVI —". Same rule WAR already had. */
+  const groupTot = (rs: RosterRow[]) => {
+    const tot = (f: (r: RosterRow) => number | null | undefined) =>
+      rs.some(r => f(r) != null) ? fmt(rs.reduce((s, r) => s + (f(r) ?? 0), 0), 0) : "—";
+    return `WAR ${rs.some(r => r.hasWar) ? fmtWar(rs.reduce((s, r) => s + r.war, 0)) : "—"}`
+      + ` · DVI ${tot(r => r.dvi)} · CVI ${tot(r => r.cvi)}`;
+  };
 
   const mBand = (label: string, note: string) => (
     <div className="band">
@@ -599,7 +605,7 @@ export default function FranchisePage({ fkey, players, tab }:
       <div className="board" style={{ marginTop: 0 }}>
         <div className="split">
           <div className="rail">
-            <span className="rail-back" onClick={() => nav(lp("/teams"))}>← Teams</span>
+            <button type="button" className="rail-back" onClick={() => nav(lp("/teams"))}>← Teams</button>
             <div className="rail-name">{latest.name}</div>
             <div className="rail-sub">{latest.manager}</div>
 

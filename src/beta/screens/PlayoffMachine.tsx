@@ -1,4 +1,5 @@
 import { useDeferredValue, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import type { Franchises, Matchups, Team, WeekOdds } from "../../lib/types";
 import { useJson } from "../../lib/useJson";
 import { useLeague } from "../../lib/context";
@@ -81,7 +82,13 @@ export default function PlayoffMachine() {
   // the table re-runs off a deferred copy, so a tap paints the pick at once
   // and the ~10,000-season run lands a beat later instead of blocking it
   const dPicks = useDeferredValue(picks);
-  const base = useMemo(() => (st ? simulate(st, {}) : null), [st]);
+  /* NOTHING LEFT TO LOCK IS ITS OWN STATE (2026-12-22). Once week 14 is
+     scored `buildState` returns a state with no games, and the screen ran its
+     10,000 seasons over it anyway: "0 of 0 games locked", a table of 100%s
+     and 0%s, and three Fill chips that lit up and did nothing. The branch
+     that says so was unreachable because `base` was never null. */
+  const over = !!st && st.games.length === 0;
+  const base = useMemo(() => (st && st.games.length ? simulate(st, {}) : null), [st]);
   const res = useMemo(() => (st ? (Object.keys(dPicks).length ? simulate(st, dPicks) : base) : null),
     [st, dPicks, base]);
   const stale = dPicks !== picks;
@@ -173,6 +180,15 @@ export default function PlayoffMachine() {
     <>
       <div className="v3-head"><h1>Playoff machine</h1></div>
       <DataError what="The schedule didn't load" />
+    </>
+  );
+  if (over) return (
+    <>
+      <div className="v3-head"><h1>Playoff machine</h1></div>
+      <div className="empty">
+        The {season} regular season is over, so there are no games left to lock and the seeds are set.{" "}
+        <Link className="tlink" to={betaPath(`/seasons/${season}/playoffs`)}>See the bracket →</Link>
+      </div>
     </>
   );
 

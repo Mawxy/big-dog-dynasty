@@ -99,7 +99,7 @@ function SearchBox({ onQuery }: { onQuery: (q: string) => void }) {
     return () => clearTimeout(t);
   }, [q, onQuery]);
   return (
-    <input type="search" placeholder="Search player…" value={q}
+    <input type="search" placeholder="Search player…" aria-label="Search players" value={q}
       onChange={e => setQ(e.target.value)} />
   );
 }

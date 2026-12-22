@@ -49,9 +49,37 @@ export async function hardRefresh() {
   window.location.replace(u.toString());
 }
 
+/**
+ * THE FILES THE SERVER SAID ARE NOT THERE, kept so the answer is asked for once.
+ *
+ * A failed fetch is evicted (below) so the next caller makes a real request.
+ * That is right for a request that never arrived and wrong for a 404, which IS
+ * the answer: the season in progress has no bracket.json for fourteen weeks,
+ * and nine separate readers ask for it (usePlayoffs, useDraftOrder,
+ * teamHonors, postseason, weekpoints, the Team tabs, League twice). Each one
+ * arriving after the last had settled bought its own round trip and its own
+ * red line in the console, on every screen, all season.
+ *
+ * So a NotFound stays cached and every later caller inherits it. The board is
+ * already pinned to one data version per page load, so a file missing from it
+ * is missing until the reload that would also change the version.
+ *
+ * `forgetMissing` is the way back for the one case where a 404 is NOT the
+ * answer: a Pages deploy swapping the artifact mid-request can 404 a file that
+ * exists. Every retry path calls it first — `retry()` below, the boot screen's
+ * Try again, and `RetryScope` (beta/ui.tsx) — so "Try again" is still a real
+ * second request.
+ */
+const missing = new Set<string>();
+export function forgetMissing() {
+  for (const p of missing) cache.delete(p);
+  missing.clear();
+}
+
 /** fetch JSON once per path per page load (cache-busted by data version).
  *  A failed fetch is evicted so the next caller retries rather than inheriting
- *  the cached rejection for the life of the page. */
+ *  the cached rejection for the life of the page; a file the server says does
+ *  not exist is the exception, kept until `forgetMissing`. */
 export function j<T>(path: string): Promise<T> {
   if (!cache.has(path)) {
     const q = new URLSearchParams();
@@ -69,7 +97,12 @@ export function j<T>(path: string): Promise<T> {
       if (!r.ok) throw new Error(`failed to load ${path}`);
       return r.json();
     });
-    p.catch(() => cache.delete(path));
+    p.catch(e => {
+      // only if this promise is still the one on file: a forgetMissing() and a
+      // fresh request in between must not be evicted by the old rejection
+      if (cache.get(path) !== p) return;
+      if (e instanceof NotFound) missing.add(path); else cache.delete(path);
+    });
     cache.set(path, p);
   }
   return cache.get(path) as Promise<T>;
@@ -110,12 +143,15 @@ export function jDaily<T>(path: string): Promise<T> {
  * the exact cost `jl()`'s layout fallback was deleted to stop paying.
  *
  * Each attempt is a real request: `j()` evicts a rejected promise from the
- * cache, so the retry doesn't inherit the same rejection.
+ * cache, and a 404 it would otherwise keep is dropped here first, so the retry
+ * doesn't inherit the same rejection.
  */
 export async function retry<T>(fn: () => Promise<T>, tries = 3, delay = 400): Promise<T> {
   for (let i = 1; ; i++) {
     try { return await fn(); }
     catch (e) {
+      // a boot file always exists, so its 404 is a deploy mid-swap, not an answer
+      forgetMissing();
       if (i >= tries) throw e;
       // linear, not exponential: the whole budget is 1.2s. This runs in front
       // of a blank page, so a reader is watching it.

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useJson } from "../../lib/useJson";
 import { useLeagueCaps } from "../../lib/caps";
@@ -50,7 +50,7 @@ function RecapItem({ r, open, onToggle, kicker }: {
   r: Recap; open: boolean; onToggle: () => void; kicker: string;
 }) {
   return (
-    <div className={`rcp-item${open ? " open" : ""}`}>
+    <div className={`rcp-item${open ? " open" : ""}`} id={`rcp-${r.id}`}>
       <button type="button" className="rcp-head" aria-expanded={open} onClick={onToggle}>
         <span className="rcp-kick">{kicker}</span>
         <span className="rcp-title">{r.headline}</span>
@@ -114,6 +114,25 @@ export default function Recaps() {
   const q = useRecapFile();
   const [open, setOpen] = useState<string | null>(id ?? null);
   const list = q.data?.recaps ?? [];
+  /* `/recaps/<id>` IS THE ADDRESS A SHARED LINK CARRIES, so it has to arrive
+     AT that recap. The id was read once, at mount, and nothing scrolled: a
+     link to week 3 landed at the top of fifteen folded headlines with the
+     open article a dozen rows below the fold, and changing the id in the
+     address did nothing at all. Opens it and brings it up whenever the id
+     changes, and once more when the list arrives (there is nothing to scroll
+     to before then). */
+  const ready = list.length > 0;
+  useEffect(() => {
+    if (!id) return;
+    setOpen(id);
+    if (!ready) return;
+    // a frame later: the article has to be laid out open before its place is
+    // measured, and the shell's own "new screen starts at the top" runs after
+    // this effect and would undo a scroll made here
+    const raf = requestAnimationFrame(() =>
+      document.getElementById(`rcp-${id}`)?.scrollIntoView({ block: "start" }));
+    return () => cancelAnimationFrame(raf);
+  }, [id, ready]);
   return (
     <>
       <div className="v3-head"><h1>Weekly recaps</h1>

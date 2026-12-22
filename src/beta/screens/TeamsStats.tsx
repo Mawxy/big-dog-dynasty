@@ -518,8 +518,8 @@ export default function TeamsStats({ season, played, phase }: {
       )}
       {err ? <DataError what="The season didn't load" />
         : !ordered ? <div className="empty">Loading…</div>
-        : noBracket ? <div className="empty">{allTime ? "No bracket" : season} has been played yet — the postseason fills in once it is.</div>
-        : !anyGames ? <div className="empty">No scored week in {season} yet — this fills in as the season is played.</div>
+        : noBracket ? <div className="empty">{allTime ? "No bracket has" : `No ${season} bracket has`} been played yet — the postseason fills in once it is.</div>
+        : !anyGames ? <div className="empty">{allTime ? "No scored week yet" : `No scored week in ${season} yet`} — this fills in as the season is played.</div>
         : (
         <table ref={evenRows} className="v3tbl plx-tbl tmx-stats tmx-wrap">
           {!mobile && (
@@ -536,7 +536,7 @@ export default function TeamsStats({ season, played, phase }: {
                 <th className="t">Franchise</th>
                 {cols.map((c, i) => (
                   <Th key={c.id} id={c.id} label={lbl(c.label)} align="n" width={c.width}
-                    asc={c.asc} sort={s.sort} onSort={s.onSort}
+                    asc={c.asc} sort={s.sort} dir={s.dir} onSort={s.onSort}
                     className={edge(c, i) ? "plx-edge" : undefined} />
                 ))}
               </tr>

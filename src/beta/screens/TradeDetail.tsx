@@ -41,7 +41,8 @@ export default function TradeDetail() {
   const caps = useLeagueCaps();
   const file = useJson<TradesFile>(caps.trades ? "trades.json" : null);
   const own = useJson<Ownership>(caps.trades ? "ownership.json" : null);
-  const teams = useJson<Team[]>(`${rosterSeasonOf(league)}/teams.json`).data;
+  const teamsQ = useJson<Team[]>(`${rosterSeasonOf(league)}/teams.json`);
+  const teams = teamsQ.data;
   const fr = useJson<Franchises>("franchises.json").data;
   const ctx = useGridCtx();
   const who = useWho();
@@ -82,7 +83,9 @@ export default function TradeDetail() {
       <div className="tnote screen">The trade ledger is not published for {league.name}.</div>
     </>
   );
-  if (file.error || own.error) return <><Head back={back} /><DataError what="Trades didn't load" /></>;
+  // every file the index waits on: one that failed and was not named here
+  // left "Loading…" on the page for good, with no way to try again
+  if (file.error || own.error || teamsQ.error) return <><Head back={back} /><DataError what="Trades didn't load" /></>;
   if (!index) return <><Head back={back} /><div className="empty">Loading…</div></>;
   if (!trade) return (
     <>

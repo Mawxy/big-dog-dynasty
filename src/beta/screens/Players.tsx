@@ -711,7 +711,15 @@ export default function Players() {
     const qs = new URLSearchParams(loc.search);
     if (fs.length) qs.set("f", serializeFilters(fs)); else qs.delete("f");
     const str = qs.toString();
-    navF({ pathname: loc.pathname, search: str ? `?${str}` : "" });
+    /* A CRITERION IS A PLACE; A DIGIT IS NOT. The sheet's number field reports
+       every keystroke, so typing "2500" pushed four entries and Back walked
+       250, 25, 2 instead of undoing the criterion. When the criteria are the
+       same ones (same fields, same operators, in the same order) and only a
+       value moved, the entry is replaced; adding, removing or changing what a
+       criterion asks still pushes. */
+    const sameCriteria = fs.length === filters.length
+      && fs.every((f, i) => f.field === filters[i].field && f.op === filters[i].op);
+    navF({ pathname: loc.pathname, search: str ? `?${str}` : "" }, { replace: sameCriteria });
   };
   const [filterOpen, setFilterOpen] = useState(false);
   /* THE WEEK WINDOW (Max, 2026-09-28) — see weekSpan.ts. In the URL beside
@@ -819,13 +827,20 @@ export default function Players() {
      seasons in view: the loaders cache per (league, season list), so a narrower
      list is a smaller download and switching seasons costs one file. */
   const [usg_, setUsg] = useState<UsageIndex | null>(null);
+  /* the load failed for a reason other than "no such file" (the loader turns
+     that into an empty index). Without this the default lens waited on
+     `usg_ != null` for the life of the page: "Loading…" with no way out. With
+     it the board draws and the usage columns read the em dash. */
+  const [usgErr, setUsgErr] = useState(false);
   const viewSeasons = useMemo(
     () => (allTime ? played : oneSeason ? [oneSeason] : []),
     [allTime, played, oneSeason]);
   useEffect(() => {
     if (!hist || !caps.usage || !viewSeasons.length) return;
     let live = true;
-    loadUsage(viewSeasons).then(u => { if (live) setUsg(u); }).catch(() => {});
+    setUsgErr(false);
+    loadUsage(viewSeasons).then(u => { if (live) setUsg(u); })
+      .catch(() => { if (live) setUsgErr(true); });
     return () => { live = false; };
   }, [hist, caps.usage, viewSeasons]);
 
@@ -876,6 +891,11 @@ export default function Players() {
     if (phase === "reg" || !hist || !viewSeasons.length) return;
     let live = true;
     setPostErr(false);
+    // The index in hand belongs to the seasons it was built for. Left in
+    // place while the next one loads, a move from 2025 to 2024 read "2024 has
+    // no bracket yet" off 2025's index until the fetch landed, and for good
+    // if it failed (the error arm needs the rows to be null).
+    setPost(null);
     // same rule: `postseasonOf` is read per season, so the index only needs the
     // seasons the board is pooling
     loadPostseason(viewSeasons)
@@ -1457,7 +1477,7 @@ export default function Players() {
     [strip, s.sort, hist]);
 
   const ready = factsReady && (hist
-    ? rows != null && (!usage || usg_ != null)
+    ? rows != null && (!usage || usg_ != null || usgErr)
       && (!usage || !wspan || usgWk != null || usgWkErr)
     : rows != null && ![dviQ, cviQ, mxQ, valsQ, ecrQ, rosQ].some(x => x.loading));
 
@@ -1488,8 +1508,12 @@ export default function Players() {
      honest test of whether the board can be drawn. */
   /* The Both board reads the season files too — its regular half is the same
      population — so only the Playoffs board is free of them. */
+  /* ...unless the lens is usage, whose base is the regular-season population
+     in EVERY phase (`usagePop`): there a dropped summary.json under Playoffs
+     left `rows` null with nothing in this list to report it, and the board
+     said "Loading…" for good. */
   const queries = hist
-    ? (allTime || phase === "post" ? [] : [sumQ, hTeamQ, mwQ, ...(wspan ? [wkQ] : [])])
+    ? (allTime || (phase === "post" && !usage) ? [] : [sumQ, hTeamQ, mwQ, ...(wspan ? [wkQ] : [])])
     : [dviQ, cviQ, mxQ, valsQ, ecrQ, rosQ];
   const failed = rows == null
     && ((phase !== "reg" && postErr)
@@ -1656,7 +1680,7 @@ export default function Players() {
           full-width row — and the masthead already carries a search. */}
       {findOpen && (
         <div className="v3-filters plx-filters plx-find">
-          <input type="search" value={q} placeholder="Search players" autoFocus
+          <input type="search" value={q} placeholder="Search players" aria-label="Search players" autoFocus
             onChange={e => setQ(e.target.value)} />
           <button type="button" className="plx-txtbtn"
             onClick={() => { setQ(""); setFindOpen(false); }}>Clear</button>
@@ -1842,7 +1866,7 @@ export default function Players() {
                     parse to serve the one who forgot is the wrong trade. */}
                 {cols.map(c => (
                   <Th key={c.id} id={c.id} label={c.label} align="n" width={c.width}
-                    asc={c.asc} sort={s.sort} onSort={s.onSort} />
+                    asc={c.asc} sort={s.sort} dir={s.dir} onSort={s.onSort} />
                 ))}
               </tr>
             </thead>

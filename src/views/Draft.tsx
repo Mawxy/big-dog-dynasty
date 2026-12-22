@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import type { DraftPick, Drafts, Franchises, PickBucket, PickValues } from "../lib/types";
 import { useJson } from "../lib/useJson";
 import { fmtWar, sgn, sgnWar2 as sgnWar, warInk } from "../lib/stats";
@@ -727,7 +727,6 @@ function UpcomingBoard() {
  * The next draft's board leads it (UpcomingBoard).
  */
 function DraftBoards({ history }: { history: History }) {
-  const nav = useNavigate();
   const lp = useShellPath();
   // newest draft open, the rest collapsed - the startup is 28 rounds tall
   const [openS, setOpenS] = useState<Record<string, boolean>>(
@@ -751,14 +750,14 @@ function DraftBoards({ history }: { history: History }) {
                 </span>
                 {season} {rookie ? "rookie draft" : "startup draft"}
               </span>
-              <span className="band-note">
-                {rows.length} picks · {nRounds} rounds ·{" "}
-                <span className="tlink" style={{ color: "var(--acc)" }}
-                  onClick={e => { e.stopPropagation(); nav(lp(`/draft/history/${season}`)); }}>
-                  Open draft page →
-                </span>
-              </span>
+              <span className="band-note">{rows.length} picks · {nRounds} rounds</span>
             </button>
+            {/* A LINK BESIDE THE FOLD, NOT INSIDE IT. "Open draft page" was a
+                span with a click handler inside the band's own button: no tab
+                stop, no link role, and a thumb a few pixels off folded the
+                board instead of opening the page. A button cannot hold a
+                link, so it is the band's sibling, on its own line. */}
+            <Link className="tlink dband-go" to={lp(`/draft/history/${season}`)}>Open draft page →</Link>
             {isOpen && <DraftBoardGrid rows={rows} season={season} />}
           </div>
         );

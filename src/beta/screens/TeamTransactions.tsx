@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import type { Franchises, FranchiseTx, Team as TeamT } from "../../lib/types";
 import { useJson } from "../../lib/useJson";
 import { useLeagueCaps } from "../../lib/caps";
@@ -8,7 +8,7 @@ import { rosterSeasonOf } from "../../lib/league";
 import { seasonRowOf } from "../../lib/seasons";
 import { tradeWhen } from "../../lib/trades";
 import { MOVE_LABEL } from "../model";
-import { Band, DataError, LensStrip, Sheet, SheetRow, useBetaPath } from "../ui";
+import { BackButton, Band, DataError, LensStrip, Sheet, SheetRow, useBetaPath } from "../ui";
 import "./league.css";
 // the ledger's filter buttons and sheet search (`.trx-fil`, `.trx-psearch`)
 import "./trade.css";
@@ -71,7 +71,6 @@ export default function TeamTransactions() {
   const { league } = useLeague();
   const caps = useLeagueCaps();
   const betaPath = useBetaPath();
-  const nav = useNavigate();
   const ridSeg = useParams().rid;
   const rid = intParam(ridSeg);
   const rosterSeason = rosterSeasonOf(league);
@@ -162,7 +161,7 @@ export default function TeamTransactions() {
 
   const head = (name: string) => (
     <div className="v3-head">
-      <button type="button" className="rail-back ptx-back" onClick={() => nav(-1)}>← Back</button>
+      <BackButton className="ptx-back" fallback={rid != null ? `/team/${rid}` : "/teams"} />
       <h1>{name}</h1>
       <span className="sub">transactions</span>
     </div>

@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import type { BracketFile, Franchises, Matchups, Team, WeekOdds, Weekly } from "../../lib/types";
 import { useJson } from "../../lib/useJson";
@@ -130,6 +130,19 @@ export default function Seasons() {
     : weeks.length ? weeks[weeks.length - 1] : null;
   const mid = p.mid != null && Number.isInteger(Number(p.mid)) ? Number(p.mid) : null;
 
+  /* THE STRIP SHOWS THE WEEK IT IS ON. On a phone it is a sideways rail with
+     no scrollbar, fifteen pills wide and seven on screen: the screen opens on
+     the newest week, so the lit pill was off the right edge and the rail read
+     as W1 to W7 with nothing selected. Only the rail moves (its own
+     scrollLeft, never scrollIntoView, which would also drag the page). */
+  const strip = useRef<HTMLDivElement>(null);
+  const stripReady = !!mw;
+  useEffect(() => {
+    const el = strip.current;
+    const on = el?.querySelector<HTMLElement>("button.on");
+    if (el && on) el.scrollLeft = on.offsetLeft - (el.clientWidth - on.offsetWidth) / 2;
+  }, [season, wk, playoffs, stripReady]);
+
   /* ---- the picker's note: "champion · record", the same line League's
      picker reads, so a year is a history table rather than a number */
   const seasons = useMemo<ScopeSeason[]>(() => settled.map(id => {
@@ -169,9 +182,9 @@ export default function Seasons() {
           playoffs. Played, live and upcoming weeks are all destinations
           (Max, 2026-09-28); an upcoming week reads in the quieter ink. */}
       {mw && (
-        <div className="v3-lens ssx-weeks" role="group" aria-label="Week">
+        <div className="v3-lens ssx-weeks" role="group" aria-label="Week" ref={strip}>
           {Array.from({ length: mw.playoff_start - 1 }, (_, i) => i + 1).map(w => (
-            <button key={w} type="button"
+            <button key={w} type="button" aria-pressed={!playoffs && w === wk}
               className={`${!playoffs && w === wk ? "on" : ""}${futureWks.has(w) ? " ssx-up" : ""}`}
               disabled={!weeks.includes(w) && w !== liveWk && !futureWks.has(w)}
               title={w === liveWk ? "in progress" : futureWks.has(w) ? "upcoming" : undefined}
@@ -179,6 +192,7 @@ export default function Seasons() {
           ))}
           {hasPlayoffs && (
             <button type="button" className={playoffs || (wk != null && wk >= mw.playoff_start) ? "on" : ""}
+              aria-pressed={playoffs || (wk != null && wk >= mw.playoff_start)}
               onClick={() => nav(betaPath(`/seasons/${season}/playoffs`))}>Playoffs</button>
           )}
         </div>
@@ -201,11 +215,24 @@ export default function Seasons() {
             : <FutureWeek season={season} wk={wk} mw={mw} odds={odds} nameOf={nameOf} />
         ) : wk == null ? (
           <div className="empty">No week of {season} has been played yet.</div>
+        ) : !weeks.includes(wk) && !poWeeks.includes(wk) ? (
+          /* a week with no score on file that is neither live nor a scheduled
+             regular-season week: a playoff round still to come, reached from a
+             bracket card or by address. It fell through to the scored board
+             and read "0 matchups" / "No game for that team". */
+          <div className="empty">
+            Week {wk} of {season} has not been played yet.
+            {hasPlayoffs && wk >= mw.playoff_start && <>{" "}
+              <RouteLink className="tlink" to={betaPath(`/seasons/${season}/playoffs`)}>See the bracket →</RouteLink></>}
+          </div>
         ) : mid != null ? (
           <Matchup season={season} wk={wk} rid={mid} mw={mw} odds={odds} weekly={weekly} nameOf={nameOf} ptsOf={ptsOf}
             proj={phist?.[String(wk)] ?? null} nfl={nfl} />
         ) : (
-          <WeekBoard season={season} wk={wk} mw={mw} odds={odds} weekly={weekly} weeklyFailed={weeklyQ.error} teams={teams} nameOf={nameOf} ptsOf={ptsOf} nfl={nfl} />
+          /* keyed: the open recap, the open game card and "show all" are
+             this week's, and without a key they rode along to the next week
+             tapped, which opened on an article already unfolded */
+          <WeekBoard key={`${season}-${wk}`} season={season} wk={wk} mw={mw} odds={odds} weekly={weekly} weeklyFailed={weeklyQ.error} teams={teams} nameOf={nameOf} ptsOf={ptsOf} nfl={nfl} />
         )}
     </>
   );
@@ -280,7 +307,9 @@ function WeekBoard({ season, wk, mw, odds, weekly, weeklyFailed = false, teams, 
     <>
       <Band label={`Week ${wk} · ${season}`}
         note={`${games.length} matchups · tap one for both lineups`} />
-      {figs?.median != null && (
+      {/* no league median in a playoff week (League's rule): half the league
+          is not playing for it, and the bye seeds are not playing at all */}
+      {!isPlayoff && figs?.median != null && (
         <div className="lgx-median">
           <span className="k">League median</span>
           <span className="v">{fmt(figs.median, 1)}</span>

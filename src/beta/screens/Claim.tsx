@@ -4,7 +4,7 @@ import { useJson } from "../../lib/useJson";
 import { useLeague } from "../../lib/context";
 import { rosterSeasonOf } from "../../lib/league";
 import { deriveRid, useIdentity } from "../../lib/identity";
-import { Band, IdCell, TapRow, useBetaPath } from "../ui";
+import { Band, DataError, IdCell, TapRow, useBetaPath } from "../ui";
 
 /**
  * WHO YOU ARE — one screen, reachable from everywhere, always reversible.
@@ -30,12 +30,16 @@ export default function Claim() {
   const { league } = useLeague();
   const betaPath = useBetaPath();
   const ident = useIdentity();
-  const teams = useJson<TeamT[]>(`${rosterSeasonOf(league)}/teams.json`).data;
+  const teamsQ = useJson<TeamT[]>(`${rosterSeasonOf(league)}/teams.json`);
+  const teams = teamsQ.data;
   const [typed, setTyped] = useState(ident.user ?? "");
 
   const derived = deriveRid(teams, ident.user);
   const mine = teams?.find(t => t.roster_id === ident.rid);
-  const nameMissed = ident.user != null && derived == null;
+  // only once the rosters are in hand: while they load (or if they failed)
+  // nothing has been looked for, and "no franchise is managed by …" over an
+  // empty list was a verdict on a search that had not run
+  const nameMissed = teams != null && ident.user != null && derived == null;
 
   return (
     <>
@@ -53,7 +57,9 @@ export default function Claim() {
               ({mine.manager}) — {ident.derived
                 ? "derived from your Sleeper username."
                 : "claimed by hand on this device."}</>
-            : "No franchise set. The Team tab will ask, and every other screen works without one."}
+            : ident.rid != null && !teams
+              ? (teamsQ.error ? "Your franchise is saved; the rosters didn't load to name it." : "Loading…")
+              : "No franchise set. The Team tab will ask, and every other screen works without one."}
         </div>
       </div>
 
@@ -82,6 +88,9 @@ export default function Claim() {
 
       <Band label={ident.rid == null ? "Pick a franchise" : "Or pick a different one"}
         note="Tap any row — this is reversible" />
+      {!teams && (teamsQ.error
+        ? <DataError what="Rosters didn't load" />
+        : <div className="empty">Loading…</div>)}
       <table className="v3tbl">
         <tbody>
           {(teams ?? []).map((t, i) => {

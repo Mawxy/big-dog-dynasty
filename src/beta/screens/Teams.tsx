@@ -425,7 +425,11 @@ function ValueBoard() {
 
   /* The queries this league actually issues. `useJson(null)` never loads and
      never errors, so a league with no market feed does not wait on one. */
-  const queries = [...(caps.indices ? [dviQ, cviQ] : []), valsQ, teamsQ];
+  /* mxQ is in the list because the board waits on it: `priced` holds for
+     `usePaceWar1`, which is null for good when projections_matrix.json fails,
+     and with the matrix missing from this list that was a permanent
+     "Loading…" instead of the error panel. */
+  const queries = [...(caps.indices ? [dviQ, cviQ, mxQ] : []), valsQ, teamsQ];
   const ready = ordered != null && !queries.some(x => x.loading);
   /* A FAILED FETCH IS NOT A SLOW ONE. Stated as "everything settled and there
      is still no board" rather than as "something errored": useDviQuery reports
@@ -509,7 +513,7 @@ function ValueBoard() {
                 <th className="t">Franchise</th>
                 {cols.map(c => (
                   <Th key={c.id} id={c.id} label={c.label} align="n" width={c.width}
-                    asc={c.asc} sort={s.sort} onSort={s.onSort} />
+                    asc={c.asc} sort={s.sort} dir={s.dir} onSort={s.onSort} />
                 ))}
               </tr>
             </thead>

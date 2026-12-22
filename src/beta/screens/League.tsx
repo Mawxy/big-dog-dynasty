@@ -607,16 +607,30 @@ function WeekBands({ rosterSeason, standings, journey }: {
 
   /** a scored week's lineup as it was scored — the Seasons screen's reading:
    *  one entry per slot in lineup order, each carrying the points it returned */
+  /* A PLAYOFF WEEK'S POINTS ARE ON ITS MATCHUP ROW (2026-12-22). weekly.json
+     stops at the last regular-season week, and this read only that, so a
+     scored quarterfinal opened to nine starters a side at 0.0 under a card
+     showing the real final. matchups.json carries Sleeper's per-player points
+     on every playoff-week entry: the same source the Seasons screen falls
+     back to, so the drawer and "Full matchup" agree. */
+  const poPts = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const list of Object.values(mwQ.data?.teams ?? {}))
+      for (const e of list) for (const [pid, v] of Object.entries(e[6] ?? {})) m.set(`${pid}|${e[0]}`, v);
+    return m;
+  }, [mwQ.data]);
   const playedSlotsOf = useCallback((starters: string[], wk: number): SlotEntry[] => {
     const lineup = lineupOf(meta).filter(sl => !["BN", "IR", "TAXI"].includes(sl));
     const n = playedSlotCount(lineup.length, starters);
     return Array.from({ length: n }, (_, i) => {
       const pid = starters[i];
       const real = !!pid && pid !== "0";
-      const v = real ? weeklyR?.[pid]?.find(x => x[0] === wk)?.[1] ?? 0 : 0;
+      const v = real
+        ? weeklyR?.[pid]?.find(x => x[0] === wk)?.[1] ?? poPts.get(`${pid}|${wk}`) ?? 0
+        : 0;
       return { slot: lineup[i] ?? "FLEX", pid: real ? pid : null, v, over: true, est: v };
     });
-  }, [meta, weeklyR]);
+  }, [meta, weeklyR, poPts]);
 
   /** every starter on this side has finished: his game is final, or he has
    *  no game on the board (a bye). No board, no verdict. */
@@ -1607,9 +1621,34 @@ function CurrentView({ rosterSeason }: { rosterSeason: string }) {
      behind the book's. */
   const sim = oddsW?.season?.teams ?? null;
   const vig = useJson<VigModel>(caps.odds ? "data/vig_model.json" : null, "global").data;
+  /* THE BRACKET AS FAR AS IT HAS BEEN PLAYED (2026-12-22), for two facts the
+     simulation states badly. `lib/playoffTree` works it out from the scores on
+     file, so it knows a round the morning it ends; the simulation learns of it
+     only once Sleeper marks the games decided, a day or so later, and until
+     then it still handed a beaten team a tenth of the title.
+       `field`  every team in the bracket. Null until the regular season is
+                over, so a clinched team in week 12 is still the model's
+                near-certainty and still priced.
+       `beaten` rid -> the round a team went out in. No title price, and no
+                seat on the futures board the other prices are cut from. */
+  const bracket = usePlayoffs(rosterSeason, teams, mw, oddsW).bracket;
+  const { field, beaten } = useMemo(() => {
+    const beaten = new Map<number, string>();
+    if (!bracket) return { field: null, beaten };
+    const field = new Set<number>();
+    for (const g of bracket.winners) {
+      if (!(g.p == null || g.p === 1)) continue;        // placement games decide no title
+      if (g.t1 != null) field.add(g.t1);
+      if (g.t2 != null) field.add(g.t2);
+      if (g.l != null) beaten.set(g.l, roundName(bracket, g.week).replace(/s$/, "").toLowerCase());
+    }
+    return { field, beaten };
+  }, [bracket]);
   const titleLines = useMemo(() => sim
-    ? futuresLines(Object.fromEntries(Object.entries(sim).map(([rid, o]) => [rid, o.title])))
-    : {}, [sim]);
+    ? futuresLines(Object.fromEntries(Object.entries(sim)
+      .filter(([rid]) => !beaten.has(Number(rid)))
+      .map(([rid, o]) => [rid, o.title])))
+    : {}, [sim, beaten]);
   const pct = (v: number | undefined) =>
     v == null ? NUL : v >= 0.995 ? ">99%" : v < 0.005 && v > 0 ? "<1%" : `${Math.round(v * 100)}%`;
 
@@ -1757,7 +1796,11 @@ function CurrentView({ rosterSeason }: { rosterSeason: string }) {
         right={caps.odds
           /* the race, with every remaining game lockable (Max, 2026-10-07).
              Teams lives on Standings now, the table it is the full version of. */
-          ? <ViewAll to={betaPath("/playoffs")} label="Playoff machine →" />
+          /* and once the last regular-season game is played the machine has
+             nothing to lock: the link goes to the bracket that took over */
+          ? field
+            ? <ViewAll to={betaPath(`/seasons/${rosterSeason}/playoffs`)} label="Bracket →" />
+            : <ViewAll to={betaPath("/playoffs")} label="Playoff machine →" />
           : undefined} />
       {/* the playoff journeys video, once the recap no longer leads the screen
           (WeekBands draws it at the top on Tuesday and Wednesday) */}
@@ -1805,6 +1848,8 @@ function CurrentView({ rosterSeason }: { rosterSeason: string }) {
               /* an eliminated row goes quiet (`.lgx-out`) and says why on its
                  sub-line; the tag stays at full strength so the reason reads */
               const out = outRids.has(r.rid);
+              // put out of the bracket: in the playoffs, out of the title
+              const lost = beaten.get(r.rid);
               return (
               <TapRow key={r.rid} to={betaPath(`/team/${r.rid}`)}
                 className={`${i % 2 ? "zebra" : ""}${out ? " lgx-out" : ""}`}>
@@ -1813,7 +1858,8 @@ function CurrentView({ rosterSeason }: { rosterSeason: string }) {
                     color, not a second one; every other spine takes the
                     inactive rule. */}
                 <Spine rank={i + 1} top={i === 0} />
-                <IdCell name={r.team} sub={r.manager} tags={out ? ["Eliminated"] : undefined}
+                <IdCell name={r.team} sub={r.manager}
+                  tags={out ? ["Eliminated"] : lost ? [`Lost ${lost}`] : undefined}
                   to={betaPath(`/team/${r.rid}`)} />
                 <td className="n lgx-desk"><span className="f">{r.rec ?? NUL}</span></td>
                 <td className="n">
@@ -1826,18 +1872,22 @@ function CurrentView({ rosterSeason }: { rosterSeason: string }) {
                 </td>
                 {/* the odds, each with its fair percentage under the price.
                     An eliminated team gets no price at all: +50000 is still a
-                    bet, and there is none to make. */}
+                    bet, and there is none to make. The same goes the other
+                    way once the field is set: a team in the bracket is not a
+                    -50000 favourite to make it, it is in, and one the bracket
+                    has put out has no title left to price. */}
                 {(() => {
                   const o = out ? undefined : sim?.[String(r.rid)];
+                  const made = field?.has(r.rid);
                   return (
                     <>
                       <td className="n">
-                        <span className="f">{o ? capMl(lines(o.playoff, vig, 5)[0]) : NUL}</span>
-                        <div className="idc-s r">{o ? pct(o.playoff) : ""}</div>
+                        <span className="f">{made ? "In" : o ? capMl(lines(o.playoff, vig, 5)[0]) : NUL}</span>
+                        <div className="idc-s r">{made ? "clinched" : o ? pct(o.playoff) : ""}</div>
                       </td>
                       <td className="n">
-                        <span className="f">{o ? titleLines[String(r.rid)] ?? NUL : NUL}</span>
-                        <div className="idc-s r">{o ? pct(o.title) : ""}</div>
+                        <span className="f">{o && !lost ? titleLines[String(r.rid)] ?? NUL : NUL}</span>
+                        <div className="idc-s r">{o && !lost ? pct(o.title) : ""}</div>
                       </td>
                     </>
                   );

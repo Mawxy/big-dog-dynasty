@@ -13,6 +13,7 @@ import {
   type PickIndexer, type SideLedger, type ValueBridge,
 } from "../../lib/tradeModel";
 import { tierOf, useAssets, usePickTiers, type Asset } from "../model";
+import { useIndexModels } from "../../lib/useIndices";
 import { ALL_SEASONS } from "../Scope";
 import {
   Band, DataError, fmtWar, IdLines, NUL,
@@ -252,6 +253,7 @@ function Build() {
   const teams = teamsQ.data;
   const owned = useJson<PicksOwned>("picks_owned.json").data;
   const assets = useAssets();
+  const indexFailed = useIndexModels().error;
   // Bridge B, market-implied: per-band, per-year WAR streams keyed by exactly
   // the labels `useAssets()` gives picks. Without it the pick-index estimator
   // declines and picks stay out of the index columns.
@@ -527,6 +529,9 @@ function Build() {
   const showAll = allView || (desktop && st.offers.length > 1);
 
   if (teamsQ.error) return <DataError what="Rosters didn't load" />;
+  // the asset list is built from both indices and stays null without them:
+  // a failed index file is an error to report, not a load still in flight
+  if (indexFailed) return <DataError what="The index didn't load" />;
   if (!teams || !assets) return <div className="empty">Loading…</div>;
 
   return (
@@ -541,15 +546,24 @@ function Build() {
         )}
         {st.offers.map((o, i) => {
           const on = o.id === st.active && showBuilder;
+          /* WITH A REMOVE, THE CHIP IS A PILL HOLDING TWO BUTTONS. The × was
+             a span inside the chip's own button (a button cannot hold a
+             button), out of the tab order with no key handler, and it was the
+             only caller of dropOffer: a keyboard could add offers and never
+             delete one, and a thumb aiming at an 8px glyph selected the offer
+             instead. Siblings are valid markup, both reachable, both sized. */
+          if (st.offers.length > 1) return (
+            <span key={o.id} className={`trx-chip duo${on ? " on" : ""}`}>
+              <button type="button" className="sel" aria-pressed={on}
+                onClick={() => loadOffer(o.id)}>Offer {i + 1}</button>
+              <button type="button" className="x" aria-label={`Remove offer ${i + 1}`}
+                onClick={() => dropOffer(o.id)}>×</button>
+            </span>
+          );
           return (
             <button key={o.id} type="button" className={`trx-chip${on ? " on" : ""}`}
               aria-pressed={on} onClick={() => loadOffer(o.id)}>
               Offer {i + 1}
-              {st.offers.length > 1 && (
-                <span className="x" role="button" tabIndex={-1}
-                  aria-label={`Remove offer ${i + 1}`}
-                  onClick={e => { e.stopPropagation(); dropOffer(o.id); }}>×</span>
-              )}
             </button>
           );
         })}
@@ -846,10 +860,11 @@ function FavorBoard({ nameA, nameB, rows, fixes, onAdd }: {
              larger figure is a hole, so the verdict states the gap in the row's
              own units and the two figures either side of the bar are what it is
              a gap between. */
-          const verdict = side === "even" ? "Even"
-            : `${side === "a" ? nameA : nameB} +${asPct
-              ? `${Math.round(Math.abs(pct) * 100)}%`
-              : r.f(Math.abs(r.a - r.b))}`;
+          const who = side === "a" ? nameA : nameB;
+          const margin = `+${asPct
+            ? `${Math.round(Math.abs(pct) * 100)}%`
+            : r.f(Math.abs(r.a - r.b))}`;
+          const verdict = side === "even" ? "Even" : `${who} ${margin}`;
           /* marker position: center, pushed toward the favored side by the
              margin — and CLAMPED to the track. A pair straddling zero has a
              margin past ±100% (mixed signs put `pct` as high as 2), which is a
@@ -884,7 +899,10 @@ function FavorBoard({ nameA, nameB, rows, fixes, onAdd }: {
                   <button type="button" className={`vb${open === r.m ? " on" : ""}`}
                     aria-expanded={open === r.m}
                     onClick={() => setOpen(open === r.m ? null : r.m)}>
-                    {verdict}<span className="caret">{open === r.m ? " ▴" : " ▾"}</span>
+                    {/* the margin and its caret break as one: a long name
+                        wraps to "name / +41% ▾", never to a caret alone */}
+                    {who}{" "}
+                    <span className="vm">{margin}<span className="caret">{open === r.m ? " ▴" : " ▾"}</span></span>
                   </button>
                 )}
               </span>

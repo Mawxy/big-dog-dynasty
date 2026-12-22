@@ -130,10 +130,10 @@ export default function Defenses() {
               <tr>
                 <th className="c sp">#</th>
                 <Th id="club" label="Defense" align="t" asc
-                  sort={s.sort} onSort={s.onSort} />
+                  sort={s.sort} dir={s.dir} onSort={s.onSort} />
                 {POS.map(p => (
                   <Th key={p} id={p} label={p} align="n" width="17%"
-                    sort={s.sort} onSort={s.onSort} />
+                    sort={s.sort} dir={s.dir} onSort={s.onSort} />
                 ))}
               </tr>
             </thead>

@@ -485,6 +485,33 @@ def decided_games(wb):
     return out
 
 
+def scored_playoff_games(mw):
+    """The playoff-week games matchups.json already has a score for, as
+    {(week, frozenset((a, b))): winner}.
+
+    Sleeper marks a bracket game decided a day or so after it is played, and
+    until it does `decided_games` knows nothing: the week after the
+    quarterfinals the two teams that had just lost them were still quoted at
+    10% for the title (2026-12-22). The scores are in hand the night the
+    week is built, so they are read here, the same way playoffTree.ts reads
+    them for the bracket the site draws.
+
+    Keyed by WEEK as well as by pair: a placement game is scored too, and
+    the simulation only ever asks about the round it is playing, so a 3rd
+    place game can never be read as the result of some other round's game
+    between the same two teams. A game level on points is left out, since
+    Sleeper's tiebreak calls it and its bracket file will say."""
+    ps = mw.get("playoff_start", 15)
+    out = {}
+    for r, lst in (mw.get("teams") or {}).items():
+        for e in lst:
+            if e[0] < ps or e[1] is None or e[2] is None or e[3] is None or e[1] == e[3]:
+                continue
+            a, b = int(r), int(e[2])
+            out[(e[0], frozenset((a, b)))] = a if e[1] > e[3] else b
+    return out
+
+
 def champion_decided(wb):
     return any(g.get("p") == 1 and g.get("w") is not None for g in wb or [])
 
@@ -567,7 +594,9 @@ def season_sim(mw, odds_weeks, league, seed=1, po_lines=None, bracket=None):
     AND IT RUNS THROUGH THE BRACKET. `bracket` is Sleeper's winners bracket.
     Once the regular season is over the field is the final table and every
     elimination game already decided is taken as played, so the odds keep
-    moving until someone has won it. This used to stop at the last regular
+    moving until someone has won it. A game is decided when Sleeper says so
+    or when its week is scored in `mw` (`scored_playoff_games`), whichever
+    comes first. This used to stop at the last regular
     week, which is exactly when the title odds are the question.
 
     Returns {rid: {"playoff": p, "bye": p, "title": p, "final": p}}, or None
@@ -611,6 +640,7 @@ def season_sim(mw, odds_weeks, league, seed=1, po_lines=None, bracket=None):
     if not remaining and len(played) >= ps - 1 and not bracket:
         return None                                  # season over, no bracket to run
     decided = decided_games(bracket)
+    scored_po = scored_playoff_games(mw)
     # the fallback playoff strength, for a round whose week has no line: the
     # mean of each team's remaining projected weeks, then its played average,
     # then the league mean
@@ -642,7 +672,12 @@ def season_sim(mw, odds_weeks, league, seed=1, po_lines=None, bracket=None):
         return (po_lines.get(ps + rnd[0] - 1) or {}).get(r) or strength[r]
 
     def game(a, b):
-        won = decided.get(frozenset((a, b)))
+        # Sleeper's own call first; then the score on file for this round's
+        # week, which is the same result a day sooner
+        pair = frozenset((a, b))
+        won = decided.get(pair)
+        if won is None:
+            won = scored_po.get((ps + rnd[0] - 1, pair))
         if won is not None:
             return won
         sa, sb = line(a), line(b)

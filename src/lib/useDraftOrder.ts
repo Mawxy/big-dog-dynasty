@@ -3,6 +3,7 @@ import type { BracketFile, Drafts, Matchups, PicksOwned, Team } from "./types";
 import { useJson } from "./useJson";
 import { currentPickClass } from "./seasons";
 import { draftOrder, pickHolders, type DraftOrder } from "./playoffPicture";
+import { playoffBracket } from "./playoffTree";
 
 /**
  * The next rookie draft: its order (lib/playoffPicture.draftOrder) and who
@@ -24,6 +25,16 @@ import { draftOrder, pickHolders, type DraftOrder } from "./playoffPicture";
  * The source season's bracket.json does not exist until a playoff game has
  * been decided, so its 404 is the normal case for fourteen weeks and reads as
  * "no bracket yet", never as a failure.
+ *
+ * AND IT TRAILS THE SCORES (2026-12-22). Sleeper marks a playoff game decided
+ * a day or so after it ends, and the file is written from that. For that day
+ * the band said "the rest by round lost" over an order that had no round in
+ * it: both quarterfinal losers still sat on their seeds, one of them behind a
+ * team that had just won. `lib/playoffTree.playoffBracket` works the same
+ * tree out from the standings and the scores already on file, and defers to
+ * the file wherever the file has an answer, so the order moves the morning
+ * the scores land. It waits for the fetch to settle first, so the order is
+ * never drawn from the working-out and then redrawn from the file.
  */
 export function useDraftOrder(rosterSeason: string | null, on: boolean) {
   const rs = on ? rosterSeason : null;
@@ -34,7 +45,7 @@ export function useDraftOrder(rosterSeason: string | null, on: boolean) {
   const src = season != null ? String(season - 1) : null;
   const teamsQ = useJson<Team[]>(src ? `${src}/teams.json` : null);
   const mwQ = useJson<Matchups>(src ? `${src}/matchups.json` : null);
-  const bracket = useJson<BracketFile>(src ? `${src}/bracket.json` : null).data;
+  const bracketQ = useJson<BracketFile>(src ? `${src}/bracket.json` : null);
   const owned = useJson<PicksOwned>(rs ? "picks_owned.json" : null).data;
   /** today's names, which a finished season's file may no longer carry */
   const now = useJson<Team[]>(rs && src !== rs ? `${rs}/teams.json` : null).data;
@@ -43,8 +54,9 @@ export function useDraftOrder(rosterSeason: string | null, on: boolean) {
     if (!teams || !mw) return null;
     // nothing played in the season that sets it: there is no order yet
     if (teams.every(t => t.wins + t.losses + t.ties === 0)) return null;
-    return draftOrder(teams, mw, bracket);
-  }, [teams, mw, bracket]);
+    if (bracketQ.loading) return null;
+    return draftOrder(teams, mw, playoffBracket(teams, mw, bracketQ.data));
+  }, [teams, mw, bracketQ.loading, bracketQ.data]);
   const holders = useMemo(
     () => (season != null ? pickHolders(owned, season) : new Map<number, Map<number, number>>()),
     [owned, season]);
@@ -54,8 +66,9 @@ export function useDraftOrder(rosterSeason: string | null, on: boolean) {
     [now, teams]);
   return {
     season, order, holders, teams, names,
-    /** settled: both files are in, or one of them failed */
-    ready: (!!teams && !!mw) || teamsQ.error || mwQ.error || draftsQ.error,
+    /** settled: both files are in and the bracket has answered either way, or
+     *  one of them failed */
+    ready: (!!teams && !!mw && !bracketQ.loading) || teamsQ.error || mwQ.error || draftsQ.error,
     error: teamsQ.error || mwQ.error || draftsQ.error,
   };
 }

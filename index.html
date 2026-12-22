@@ -43,14 +43,15 @@
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=Saira+Condensed:wght@500;600;700;800&display=swap" rel="stylesheet">
-<!-- The BETA shell's three faces: Barlow Condensed (labels), Public Sans
-     (names, prose) and IBM Plex Mono, which every figure on a beta board is
-     set in. One request for the three, alongside the classic board's own link
-     rather than replacing it — the two shells ship in one document and the
-     classic board keeps Saira Condensed and Archivo. The families are only
-     ever referenced from src/beta/beta.css, which is scoped to `.v3`. -->
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<!-- ONE FAMILY, ONE REQUEST (2026-12-22). The mobile-first interface sets every
+     word and figure in Public Sans (`--ui` in src/beta/mobile/mobile.css), and
+     the page still asked for the retired looks' faces: Archivo, Saira
+     Condensed, Barlow Condensed and IBM Plex Mono, fourteen weights across two
+     render-blocking stylesheets, none of which any screen draws. It also never
+     asked for Public Sans 800, which the screen and recap titles are set in,
+     so those were a synthesised bold. The range is the variable font: one file
+     covers 400 to 800. -->
+<link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400..800&display=swap" rel="stylesheet">
 <!-- GoatCounter analytics — privacy-friendly, no cookies, no consent banner.
      no_onload because this is a hash-routed SPA: the automatic pageview would
      record every visit as "/" and nothing else. src/lib/analytics.ts counts a

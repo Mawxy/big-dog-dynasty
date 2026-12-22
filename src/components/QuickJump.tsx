@@ -81,9 +81,13 @@ export default function QuickJump({ path }: { path?: (p: string) => string }) {
         onFocus={() => setOpen(true)}
         onBlur={() => setOpen(false)}
         onKeyDown={e => {
-          if (e.key === "ArrowDown") { e.preventDefault(); setSel(i => Math.min(i + 1, opts.length - 1)); }
-          else if (e.key === "ArrowUp") { e.preventDefault(); setSel(i => Math.max(i - 1, 0)); }
-          else if (e.key === "Enter" && opts[sel]) go(opts[sel]);
+          // Enter goes to the option the reader can SEE lit. With the list
+          // dismissed (Escape) it used to jump to a match nothing on screen
+          // showed as chosen; the arrows now bring the list back instead of
+          // moving a selection behind a closed one.
+          if (e.key === "ArrowDown") { e.preventDefault(); setOpen(true); setSel(i => Math.min(i + 1, opts.length - 1)); }
+          else if (e.key === "ArrowUp") { e.preventDefault(); setOpen(true); setSel(i => Math.max(i - 1, 0)); }
+          else if (e.key === "Enter" && shown && opts[sel]) go(opts[sel]);
           else if (e.key === "Escape") setOpen(false);
         }} />
       {/* Real tokens, not the v1 --card/--line aliases, and no drop shadow:

@@ -75,7 +75,7 @@ export function JourneyBand({ season, banded }: { season: string | number; bande
           <div className="rcp-body jrn-body">
             {/* no audio track, so autoplay is allowed everywhere; playsInline
                 keeps iOS from taking the whole screen until the reader asks */}
-            <video className="jrn-video" src={j.src} poster={j.poster}
+            <video className="jrn-video" src={j.src} poster={j.poster} aria-label={j.title}
               controls autoPlay playsInline preload="metadata" />
           </div>
         )}

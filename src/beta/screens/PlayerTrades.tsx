@@ -1,11 +1,11 @@
-import { useNavigate, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import type { RecentTrades } from "../../lib/types";
 import { useJson } from "../../lib/useJson";
 import { useLeagueCaps } from "../../lib/caps";
 import { useLeague } from "../../lib/context";
 import { pInfo } from "../../lib/league";
 import { RECENT_NOTE, RecentFigs, RecentRows } from "../../components/RecentTrades";
-import { Band, DataError } from "../ui";
+import { BackButton, Band, DataError } from "../ui";
 import "./league.css";
 
 /** data/recent_trades/<bucket>.json — MIRRORS dynasty_movers.py
@@ -22,7 +22,6 @@ const recentBucket = (pid: string) => (/^\d+$/.test(pid) ? Number(pid) % RECENT_
  */
 export default function PlayerTrades() {
   const pid = useParams().pid!;
-  const nav = useNavigate();
   const { players, league } = useLeague();
   /* THE CORPUS IS A DYNASTY CRAWL. `sleeper_crawl` walks dynasty leagues and
      `dynasty_movers.py` buckets what it finds, so "what he went for elsewhere"
@@ -39,7 +38,7 @@ export default function PlayerTrades() {
   return (
     <>
       <div className="v3-head">
-        <button type="button" className="rail-back ptx-back" onClick={() => nav(-1)}>← Back</button>
+        <BackButton className="ptx-back" fallback={`/player/${pid}`} />
         <h1>{label}</h1>
         <span className="sub">{[nfl || null, pos].filter(Boolean).join(" · ")} · recent trades</span>
       </div>

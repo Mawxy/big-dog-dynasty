@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 from week_odds import (best_lineup, bracket_rounds, decided_games,   # noqa: E402
                        first_round_byes, pos_stats,
-                       run_bracket, season_odds, season_sim,
+                       run_bracket, scored_playoff_games, season_odds, season_sim,
                        snapshot_projections, snapshot_week, title_open,
                        upcoming_playoffs)
 from playoff_wpa import shrink                          # noqa: E402
@@ -633,6 +633,54 @@ class TestTitleOnThePath(unittest.TestCase):
         self.assertEqual(got["2"]["final"], 0.0)
         self.assertGreater(got["5"]["final"], 0.0)
         self.assertAlmostEqual(sum(t["final"] for t in got.values()), 2, places=2)
+
+    def scored_round_one(self):
+        """`over()`, with round one (week SIM_PS) scored in matchups.json and
+        not yet marked by Sleeper: 5 beat 4 and 7 beat 2."""
+        mw, odds, lg = self.over()
+        for a, pa, b, pb in ((4, 90.0, 5, 120.0), (2, 80.0, 7, 130.0)):
+            mw["teams"][str(a)].append([SIM_PS, pa, b, pb, [], []])
+            mw["teams"][str(b)].append([SIM_PS, pb, a, pa, [], []])
+        wb = [{"r": 1, "t1": 4, "t2": 5, "w": None, "l": None},
+              {"r": 1, "t1": 2, "t2": 7, "w": None, "l": None},
+              {"r": 3, "p": 1, "t1": None, "t2": None, "w": None, "l": None}]
+        return mw, odds, lg, wb
+
+    def test_a_scored_playoff_game_is_played_before_sleeper_says_so(self):
+        """The week after round one the bracket file still has `w: null` on
+        both games. The scores are on file, so the losers are out: they used
+        to keep a title chance until Sleeper caught up."""
+        mw, odds, lg, wb = self.scored_round_one()
+        self.assertEqual(scored_playoff_games(mw),
+                         {(SIM_PS, frozenset((4, 5))): 5, (SIM_PS, frozenset((2, 7))): 7})
+        got = season_sim(mw, odds, lg, seed=1, bracket=wb)
+        for out in ("4", "2"):
+            self.assertEqual(got[out]["final"], 0.0, out)
+            self.assertEqual(got[out]["title"], 0.0, out)
+        self.assertGreater(got["5"]["final"], 0.0)
+        self.assertAlmostEqual(sum(t["title"] for t in got.values()), 1, places=2)
+        # the regular-season table is not touched by a playoff row
+        self.assertEqual({r for r, t in got.items() if t["bye"] == 1.0}, {"8", "6"})
+
+    def test_sleepers_call_outranks_the_score(self):
+        """If the two ever disagree (a stat correction, a tiebreak) the
+        bracket file is the result."""
+        mw, odds, lg, wb = self.scored_round_one()
+        wb[0] = {"r": 1, "t1": 4, "t2": 5, "w": 4, "l": 5}
+        got = season_sim(mw, odds, lg, seed=1, bracket=wb)
+        self.assertEqual(got["5"]["final"], 0.0)
+        self.assertGreater(got["4"]["final"], 0.0)
+
+    def test_a_score_only_speaks_for_its_own_week(self):
+        """A game level on points decides nothing, a regular-season game is
+        not a playoff game, and a result is keyed to the week it was played
+        so a placement game cannot stand in for another round's."""
+        mw, odds, lg = self.over()
+        mw["teams"]["4"].append([SIM_PS, 100.0, 5, 100.0, [], []])      # level
+        mw["teams"]["5"].append([SIM_PS, 100.0, 4, 100.0, [], []])
+        mw["teams"]["8"].append([SIM_PS + 1, 90.0, 6, 95.0, [], []])
+        mw["teams"]["6"].append([SIM_PS + 1, 95.0, 8, 90.0, [], []])
+        self.assertEqual(scored_playoff_games(mw), {(SIM_PS + 1, frozenset((8, 6))): 6})
 
     def test_a_crowned_champion_ends_it(self):
         mw, odds, lg = self.over()

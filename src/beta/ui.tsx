@@ -4,6 +4,7 @@ import {
 } from "react";
 import { useNavigate } from "react-router-dom";
 import { useShellBase } from "../lib/context";
+import { forgetMissing } from "../lib/data";
 import { fmtWar2, sgnWar2, WAR_DP_BETA } from "../lib/stats";
 
 /* ---- WAR figures, at this shell's precision ------------------------------
@@ -25,6 +26,32 @@ export const sgnWar = sgnWar2;
 export function useBetaPath() {
   const base = useShellBase();
   return useCallback((p: string) => `${base}${p.startsWith("/") ? p : `/${p}`}`, [base]);
+}
+
+/**
+ * ← BACK, AS A CONTROL WITH SOMEWHERE TO GO (2026-12-22).
+ *
+ * The player and franchise pages carry their own Back in the rail (the bar
+ * shows none there, so it is the only one), and it was a `<span onClick>`: no
+ * role, not in the tab order, no key handler, so a keyboard could not leave
+ * either page by it. It also only ever called `nav(-1)`, which on a shared
+ * deep link has nowhere to go: the router's history index is 0, so the tap
+ * did nothing in an iOS web clip and left the site in a browser tab. The bar's
+ * own back step already handles that case (BetaShell); this is the same rule
+ * for the screens that draw their own. `fallback` is a shell path, the step
+ * up the reader wanted.
+ */
+export function BackButton({ fallback, className = "", children = "← Back" }: {
+  fallback: string; className?: string; children?: ReactNode;
+}) {
+  const nav = useNavigate();
+  const path = useBetaPath();
+  return (
+    <button type="button" className={`rail-back ${className}`.trim()}
+      onClick={() => { if (window.history.state?.idx === 0) nav(path(fallback)); else nav(-1); }}>
+      {children}
+    </button>
+  );
 }
 
 /**
@@ -69,10 +96,13 @@ export function Band({ label, note, right, total }: {
         {total != null && <span className="band-total">{total}</span>}
       </span>
       {/* a control AND a note share the right edge — note first, control
-          last, so the way out of a module sits where the eye ends the line */}
+          last, so the way out of a module sits where the eye ends the line.
+          `right || …`, not `??`: a caller's `cond && <button/>` is `false`
+          when the control is off, and `false ?? note` is `false`, so the
+          note vanished with the control (the record book's "Team seasons"). */}
       {right && note
         ? <span className="band-side"><span className="band-note">{note}</span>{right}</span>
-        : right ?? (note ? <span className="band-note">{note}</span> : null)}
+        : right || (note ? <span className="band-note">{note}</span> : null)}
     </div>
   );
 }
@@ -308,6 +338,11 @@ export function TapRow({ to, onTap, className = "", children }: {
     <tr className={`tap ${className}`} role="button" tabIndex={0}
       onClick={fire}
       onKeyDown={e => {
+        // the row's own keys only. The name inside it is a link with its own
+        // destination, and its Enter bubbled here, was cancelled and fired
+        // the row instead, so by keyboard the player page behind a name on
+        // Players or Teams could not be opened at all.
+        if (e.target !== e.currentTarget) return;
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fire(); }
       }}>
       {children}
@@ -372,9 +407,9 @@ export function useEvenRows() {
  *
  * `useJson` re-fetches when its PATH changes and at no other time, so a screen
  * cannot re-run its own failed fetch from inside itself. What it can do is ask
- * to be born again: `lib/data.ts` evicts a rejected promise from its cache
- * (`p.catch(() => cache.delete(path))`), so a remount of the subtree issues a
- * real second request rather than inheriting the same rejection.
+ * to be born again: `lib/data.ts` evicts a rejected promise from its cache,
+ * and `forgetMissing()` drops the 404s it keeps, so a remount of the subtree
+ * issues a real second request rather than inheriting the same rejection.
  *
  * `RetryScope` owns that key and hands the bump down. It wraps the WHOLE beta
  * shell — the shell's own `teams.json` is one of the fetches that can fail, and
@@ -386,7 +421,10 @@ const RetryContext = createContext<() => void>(() => window.location.reload());
 export function useRetry() { return useContext(RetryContext); }
 
 export function RetryScope({ children }: { children: ReactNode }) {
-  const [attempt, again] = useReducer((n: number) => n + 1, 0);
+  const [attempt, bump] = useReducer((n: number) => n + 1, 0);
+  // a 404 is kept by lib/data.ts as the file's answer; "Try again" is the
+  // reader saying it was not, so the remount below asks the server afresh
+  const again = useCallback(() => { forgetMissing(); bump(); }, []);
   return (
     <RetryContext.Provider value={again}>
       <Fragment key={attempt}>{children}</Fragment>
@@ -512,10 +550,51 @@ export function Sheet({ label, title, onClose, children }: {
       document.body.style.overflow = prev;
     };
   }, [onClose]);
+  /* FOCUS FOLLOWS THE SHEET. It claims `aria-modal` and used to leave focus on
+     the button behind the scrim, so a keyboard or a screen reader had to walk
+     the whole covered board to reach the sheet it had just opened. On mount
+     focus moves in (unless a child's own `autoFocus` already took it), Tab
+     wraps inside, and on close it returns to whatever opened the sheet. Its
+     own effect, mount-only: the one above re-runs whenever a caller passes an
+     inline `onClose`, which is every render.
+     THE OPENER IS READ DURING THE FIRST RENDER, not in the effect: a sheet
+     whose search field has `autoFocus` is focused by React at commit, before
+     any effect runs, so an effect saw the field INSIDE the sheet as "what
+     opened it" and on close had nothing left to hand focus back to. */
+  const box = useRef<HTMLDivElement>(null);
+  const [opener] = useState(() => document.activeElement as HTMLElement | null);
+  useEffect(() => {
+    const el = box.current;
+    if (el && !el.contains(document.activeElement)) el.focus({ preventScroll: true });
+    const onTab = (e: KeyboardEvent) => {
+      if (e.key !== "Tab" || !el) return;
+      const stops = [...el.querySelectorAll<HTMLElement>(
+        "a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])",
+      )].filter(n => n.offsetParent !== null);
+      if (!stops.length) { e.preventDefault(); return; }
+      const first = stops[0], last = stops[stops.length - 1];
+      const at = document.activeElement;
+      if (e.shiftKey ? at === first || at === el : at === last) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      } else if (!el.contains(at)) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener("keydown", onTab);
+    return () => {
+      window.removeEventListener("keydown", onTab);
+      // only if it is still there to take it: a sheet that navigated away
+      // has no opener to go back to
+      if (opener && opener.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, [opener]);
   return (
     <>
-      <button className="v3-scrim" aria-label="Close" onClick={onClose} />
-      <div className="v3-sheet" role="dialog" aria-modal="true" aria-label={label}>
+      <button className="v3-scrim" aria-label="Close" tabIndex={-1} onClick={onClose} />
+      <div className="v3-sheet" role="dialog" aria-modal="true" aria-label={label}
+        ref={box} tabIndex={-1}>
         <div className="sheet-band">
           <span className="k">{title}</span>
           <button className="x" type="button" onClick={onClose}>Close</button>
@@ -608,8 +687,10 @@ export function useSort<K extends string>(initial: K, initialDir: 1 | -1 = -1,
 
 /** A sortable header cell. */
 export function Th<K extends string>(
-  { id, label, sort, onSort, align = "n", asc, width, className }: {
+  { id, label, sort, dir, onSort, align = "n", asc, width, className }: {
     id: K; label: ReactNode; sort: K; onSort: (id: K, asc?: boolean) => void;
+    /** the direction in force, so the sorted column can say which way */
+    dir?: 1 | -1;
     align?: "t" | "n" | "c"; asc?: boolean; width?: string;
     /** extra classes — a group edge (`plx-edge`) on a board whose column set
      *  moves, where an nth-child rule cannot keep up */
@@ -619,7 +700,12 @@ export function Th<K extends string>(
   return (
     <th className={`${align} sortable${sort === id ? " sorted" : ""}${className ? ` ${className}` : ""}`}
       style={width ? { width } : undefined}
-      tabIndex={0} role="button" aria-pressed={sort === id}
+      /* STILL A COLUMN HEADER. `role="button"` replaced the header role, so a
+         screen reader heard a row of toggle buttons, announced no cell
+         against its column and never said which way the board was sorted.
+         `aria-sort` is the header's own way to say all of it. */
+      tabIndex={0} scope="col"
+      aria-sort={sort !== id ? undefined : dir === 1 ? "ascending" : dir === -1 ? "descending" : "other"}
       onClick={() => onSort(id, asc)}
       onKeyDown={e => {
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSort(id, asc); }

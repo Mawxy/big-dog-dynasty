@@ -101,6 +101,14 @@ export function LiveWeek({ season, wk, mw, weekly, odds, teams, nameOf }: {
   const betaPath = useBetaPath();
   const ctx = useLiveCtx(season, wk, mw, weekly);
   const ptsOf = (rid: number) => ctx.live?.sides[String(rid)]?.pts ?? null;
+  /* A LIVE PLAYOFF WEEK IS A PLAYOFF WEEK (2026-12-22). A scored one carries
+     points and the line and nothing else (Seasons.tsx: WAR is regular season
+     only, and a median or a leader board over the six teams still playing is
+     not the league's). The live one drew all of it anyway: a "league median"
+     of the bracket, est WAR on every line, and a promise that the nightly
+     build would replace the estimates, which for weeks 15 to 17 it never
+     does. Same rule here as there. */
+  const post = wk >= mw.playoff_start;
 
   /* THE FINAL WEEK'S MODULES, LIVE (Max, 2026-09-28): the median, the four
      week figures, the position leaders and the top performers — the same
@@ -195,7 +203,7 @@ export function LiveWeek({ season, wk, mw, weekly, odds, teams, nameOf }: {
           })}
         </div>
       )}
-      {figs && (
+      {!post && figs && (
         <>
           {figs.median != null && (
             <div className="lgx-median">
@@ -238,8 +246,11 @@ export function LiveWeek({ season, wk, mw, weekly, odds, teams, nameOf }: {
         </>
       )}
       <div className="tnote screen">
-        The week in progress, off Sleeper's live scoring. Tap a game for both lineups with an estimated WAR
-        beside every man's points. {ctx.done ? "* Final on the field; the official figures land when the nightly build scores the week." : ""}
+        {post
+          ? "The playoff week in progress, off Sleeper's live scoring. Tap a game for both lineups. WAR is regular season only, so a playoff week carries points and no figures or leaders."
+          : "The week in progress, off Sleeper's live scoring. Tap a game for both lineups with an estimated WAR beside every man's points."}
+        {ctx.done ? (post ? " * Final on the field; the bracket moves when the nightly build scores the week."
+          : " * Final on the field; the official figures land when the nightly build scores the week.") : ""}
       </div>
     </>
   );
@@ -258,6 +269,8 @@ export function LiveMatchup({ season, wk, rid, mw, weekly, teams, nameOf }: {
   const ctx = useLiveCtx(season, wk, mw, weekly);
   const sproj = useJson<SleeperProjFile>(caps.projections ? "proj_sleeper.json" : null).data;
   const pair = ctx.pairs.find(([a, b]) => a === rid || b === rid);
+  /** a playoff week: points, no WAR, the same as the scored page it becomes */
+  const post = wk >= mw.playoff_start;
 
   const lineup = useMemo(
     () => lineupOf(meta).filter(sl => !["BN", "IR", "TAXI"].includes(sl)), [meta]);
@@ -308,7 +321,7 @@ export function LiveMatchup({ season, wk, rid, mw, weekly, teams, nameOf }: {
                 <th className="sp" />
                 <th className="t">Player</th>
                 <th className="n" style={{ width: "20%" }}>Pts</th>
-                <th className="n" style={{ width: "22%" }}>Est WAR</th>
+                {!post && <th className="n" style={{ width: "22%" }}>Est WAR</th>}
               </tr>
             </thead>
             <tbody>
@@ -319,9 +332,9 @@ export function LiveMatchup({ season, wk, rid, mw, weekly, teams, nameOf }: {
                     <Spine color={POS_COLOR[pos]} rank="" />
                     <IdCell name={name} sub={`${club || "FA"} · ${pos}`} />
                     <td className="n"><span className="f">{fmt(x.pts, 1)}</span></td>
-                    <td className="n">{x.war == null ? NUL
+                    {!post && <td className="n">{x.war == null ? NUL
                       : <span className={`f ssx-war${x.warEst === "live" ? " ssx-live" : ""}`}
-                        title={warLabel(x.warEst)}>{sgnWar(x.war)}</span>}</td>
+                        title={warLabel(x.warEst)}>{sgnWar(x.war)}</span>}</td>}
                   </tr>
                 );
               })}
@@ -336,13 +349,13 @@ export function LiveMatchup({ season, wk, rid, mw, weekly, teams, nameOf }: {
     <>
       <Band label={`${nameOf(a)} vs ${nameOf(b)}`}
         note={`${season} · week ${wk} · ${ctx.stale ? "live feed stalled" : ctx.done ? "final on the field, not yet scored" : ctx.live?.started ? "live" : "not under way"}`} />
-      <Band label="Lineups" note={baseNote(ctx)} />
+      <Band label="Lineups" note={post ? undefined : baseNote(ctx)} />
       {ctx.live ? (
         <div className="ssx-lineups">
           <SlotDrawer
             a={{ rid: a, name: nameOf(a), slots: slotsOf(a) }}
             b={{ rid: b, name: nameOf(b), slots: slotsOf(b) }}
-            played={false} live={!!ctx.live.started} war
+            played={false} live={!!ctx.live.started} war={!post}
             unpriced={!caps.projections && !ctx.live.started}
             players={players} board={ctx.board} />
         </div>
@@ -352,10 +365,9 @@ export function LiveMatchup({ season, wk, rid, mw, weekly, teams, nameOf }: {
         {bench(b)}
       </div>
       <div className="tnote screen">
-        A WAR figure marked ≈ is an estimate: the pipeline has not scored this week yet. It is the same formula — the
-        win-probability shift of his points over his position's replacement level — with the week's baselines
-        estimated; in italic, his game is still on and the figure is moving with it. A man who has not kicked
-        off has no figure. The official WAR replaces all of it once the nightly build scores the week.
+        {post
+          ? "A playoff game, live off Sleeper's scoring: points for every man, started or not. WAR is regular season only, so no figure is estimated here."
+          : "A WAR figure marked ≈ is an estimate: the pipeline has not scored this week yet. It is the same formula — the win-probability shift of his points over his position's replacement level — with the week's baselines estimated; in italic, his game is still on and the figure is moving with it. A man who has not kicked off has no figure. The official WAR replaces all of it once the nightly build scores the week."}
         {" "}<RouteLink to={betaPath(`/seasons/${season}/${wk}`)} className="lgx-all">← Week {wk}</RouteLink>
       </div>
     </>

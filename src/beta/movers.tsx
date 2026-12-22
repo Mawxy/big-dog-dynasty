@@ -275,7 +275,12 @@ export function MarketTable({ movers, limit, minValue, half = "both" }: {
                 to={betaPath(`/player/${r.pid}`)} />
               <td className="n"><span className="f">{r.price.toLocaleString()}</span></td>
               <td className="n">
-                <span className={`f hd ${r.d > 0 ? "up" : "down"}`}>{sgn(r.d, 0)}</span>
+                {/* grouped like the Value beside it: "3,506" next to "−2692"
+                    read as two different kinds of number in one row */}
+                <span className={`f hd ${r.d > 0 ? "up" : "down"}`}>
+                  {Math.round(r.d) === 0 ? "0"
+                    : `${r.d > 0 ? "+" : "−"}${Math.abs(Math.round(r.d)).toLocaleString()}`}
+                </span>
               </td>
             </TapRow>
           ))}

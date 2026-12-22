@@ -183,9 +183,17 @@ function BetaBoard({ base }: { base: string }) {
     identity.user != null && identity.rid == null && !teams && !teamsQ.error;
   const indexTo = `${base}/${identity.rid != null ? "team" : "league"}`;
 
+  /* A NEW SCREEN STARTS AT THE TOP; A CHANGE ON THE SAME SCREEN STAYS PUT.
+     `navType` was a dependency, so this also ran when only the navigation
+     TYPE changed: arrive by Back, a reload or the root redirect (POP or
+     REPLACE), then push a query on the same screen (a scope, a filter chip,
+     a week span) and the type flipped to PUSH and the page jumped to the
+     top, once. Read through a ref, the type decides without triggering. */
+  const navRef = useRef(navType);
+  navRef.current = navType;
   useEffect(() => {
-    if (navType === "PUSH") window.scrollTo(0, 0);
-  }, [loc.pathname, navType]);
+    if (navRef.current === "PUSH") window.scrollTo(0, 0);
+  }, [loc.pathname]);
 
   /* ---- the bar hides on scroll-down and returns on scroll-up ------------
      Decision #5's other half: the bar costs 54px of a 667px screen, which is a
@@ -331,7 +339,7 @@ function BetaBoard({ base }: { base: string }) {
           ) : (
             <span className="lg flat">{league.name}</span>
           )}
-          <span className="tag">War Board Beta</span>
+          <span className="tag">WAR Board</span>
           <MastSearch open={finding} onToggle={setFinding} />
         </header>
 
@@ -413,7 +421,7 @@ function BetaBoard({ base }: { base: string }) {
         </main>
 
         <nav className={`v3-nav${barAway ? " away" : ""}`} aria-label="Sections">
-          <div className="railtop">{meta.league}<b>War Board Beta</b></div>
+          <div className="railtop">{meta.league}<b>WAR Board</b></div>
           {tabs.map(t => {
             const to = `${base}/${t.id}`;
             const on = active === t.id;
@@ -450,17 +458,24 @@ function BetaBoard({ base }: { base: string }) {
               Both keep their routes, so a bookmark still lands. */}
           {[
             { id: "seasons", label: "Seasons", to: `${base}/seasons` },
-            { id: "drafts", label: "Drafts", to: `${base}/drafts` },
+            /* A QUICK HIT GOES SOMEWHERE (2026-12-22). In a league the
+               pipeline does not build these for, three of the six landed on
+               "No draft data yet." / "Not published": the rail offered them
+               at full strength and each was a dead end. `show` leaves out a
+               destination this league has nothing in; More still lists every
+               row with its "Not published" state, which is the place that
+               explains what a league does and does not carry. */
+            { id: "drafts", label: "Drafts", to: `${base}/drafts`, show: caps.drafts },
             { id: "teams", label: "Teams", to: `${base}/teams` },
             /* Trends lights for its hub AND for the Movers screens under it —
                they are one destination with three floors (Max, 2026-09-08). */
-            { id: "trends", label: "Trends", to: `${base}/trends`, lit: ["trends", "movers"] },
+            { id: "trends", label: "Trends", to: `${base}/trends`, lit: ["trends", "movers"], show: caps.indices || caps.market },
             /* the lineup builder's defense grid (Max, 2026-09-30) */
-            { id: "defenses", label: "Defenses", to: `${base}/defenses` },
+            { id: "defenses", label: "Defenses", to: `${base}/defenses`, show: caps.dvp },
             /* the ledger's place in Explore, under the name of the page it
                became: every trade and roster move (Max, 2026-11-12) */
             { id: "transactions", label: "Transactions", to: `${base}/transactions` },
-          ].map(x => (
+          ].filter(x => !("show" in x) || x.show).map(x => (
             <a key={x.id} className={`sub desk${(("lit" in x ? x.lit : [x.id]) as string[]).includes(seg ?? "") ? " on" : ""}`}
               href={`#${x.to}`}
               onClick={e => {
@@ -512,11 +527,19 @@ function MastSearch({ open, onToggle }: {
   open: boolean; onToggle: (v: boolean) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(open);
   // QuickJump owns its field, so the reveal focuses it through the DOM rather
   // than through an API it does not have. Revealing a field the reader then
   // has to tap is half a control.
+  // AND CLOSING GIVES FOCUS BACK. On a phone the field is hidden again when
+  // the search closes, and the focus it held fell to <body>: the next Tab
+  // started from the top of the page. It returns to the button that opened
+  // it (where that button is on screen; a desktop draws the field itself).
   useEffect(() => {
     if (open) box.current?.querySelector("input")?.focus();
+    else if (wasOpen.current && btn.current?.offsetParent) btn.current.focus();
+    wasOpen.current = open;
   }, [open]);
   // QuickJump builds the classic board's addresses; rebasing them here is what
   // keeps a jump inside this shell. Franchise pages live at team/:rid in it.
@@ -535,7 +558,7 @@ function MastSearch({ open, onToggle }: {
     <div className={`v3-find${open ? " open" : ""}`}
       onKeyDown={e => { if (e.key === "Escape") onToggle(false); }}>
       <div className="findbox" ref={box}><QuickJump path={path} /></div>
-      <button type="button" className="findbtn"
+      <button type="button" className="findbtn" ref={btn}
         aria-expanded={open} aria-label={open ? "Close search" : "Search"}
         onClick={() => onToggle(!open)}>
         <Icon id={open ? "close" : "search"} size={22} />

@@ -1,5 +1,4 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import type {
   Absences, Matchups, Ownership, PlayerShard, RecentTrades, Team,
   Values, Weekly, WeeklyRow,
@@ -12,7 +11,7 @@ import { isInSeason, outlookLabel, outlookNote, weeksLeft } from "../lib/outlook
 import { fmt, sgn } from "../lib/stats";
 // WAR at the beta shell's two places (Max, 2026-09-10): the player page is a
 // beta screen now, and "0.382" was the one three-place figure left on it
-import { fmtWar, sgnWar } from "../beta/ui";
+import { BackButton, DataError, fmtWar, sgnWar } from "../beta/ui";
 import { fmtUsage, POS_USAGE, USAGE_LABEL, usageOf, type UsageKey, type UsagePhase } from "../lib/usage";
 import { useModel } from "../lib/model";
 import { clubName, latestSeasonOf, pInfo, POS_COLOR, REG_WEEKS, rosterSeasonOf } from "../lib/league";
@@ -94,7 +93,6 @@ export default function Player({ pid }: { pid: string }) {
   const { meta, players, league } = useLeague();
   // the shell's address; the full trades page is in-shell
   const shellBase = useShellBase();
-  const nav = useNavigate();
   const [shard, setShard] = useState<PlayerShard | null | undefined>(undefined);
   /** the usage table's window: the league's regular season, its bracket weeks, or both */
   const [usagePhase, setUsagePhase] = useState<UsagePhase>("reg");
@@ -106,6 +104,9 @@ export default function Player({ pid }: { pid: string }) {
   const [honors, setHonors] = useState<HonorIndex | null>(null);
   /** this player's league seasons — the career table's rows */
   const [career, setCareer] = useState<CareerSeason[] | null>(null);
+  /** the career build FAILED, which is not the same as still loading: a
+   *  swallowed rejection left "Loading career…" on the page for good */
+  const [careerErr, setCareerErr] = useState(false);
   /** career split by the franchise that held him — the table's footer */
   const [splits, setSplits] = useState<OwnerSplit[]>([]);
   /** per-stint lines for the seasons he changed hands in — the sub-rows */
@@ -230,7 +231,7 @@ export default function Player({ pid }: { pid: string }) {
       // splits fetch weekly data only for seasons he changed hands in
       ownerSplits(rows).then(s => { if (live) setSplits(s); }).catch(() => {});
       seasonStints(rows).then(s => { if (live) setStints(s); }).catch(() => {});
-    }).catch(() => {});
+    }).catch(() => { if (live) setCareerErr(true); });
     return () => { live = false; };
   }, [pid, last, league, meta]);
 
@@ -415,8 +416,16 @@ export default function Player({ pid }: { pid: string }) {
   const played: [number, number][] = (() => {
     const byYear = new Map<number, number>((proj?.career ?? []).map(([y, w]) => [y, w]));
     for (const [y, w] of leagueWarOf) byYear.set(y, w);
+    /* A YEAR IS LEFT TO ITS PROJECTED RUNG ONLY IF IT HAS ONE (2026-12-22).
+       This dropped every year in the shard's `years` on the assumption the
+       projection draws it. With no projection there are no projected rungs
+       (`path` is empty: 470 of 864 shards), so the season being played fell
+       between the two lists: the ladder stopped at last year while the tile
+       and the table beside it both showed this one, and a player whose only
+       league season is this one had no ladder at all. */
+    const projYears = path.length ? years : [];
     return [...byYear.entries()]
-      .filter(([y]) => !years.includes(y))
+      .filter(([y]) => !projYears.includes(y))
       .sort((a, b) => a[0] - b[0]);
   })();
   /* THE LADDER IS WHERE THE FULL-SEASON RATE READ WORST: a projected 2026 sat
@@ -613,7 +622,7 @@ export default function Player({ pid }: { pid: string }) {
                as one scrolling strip. Everything the rail says, at a fifth of
                the height. */
             <div className="pid-head">
-              <span className="rail-back" onClick={() => nav(-1)}>← Back</span>
+              <BackButton fallback="/players" />
               <div className="pid-row">
                 <Portrait pid={pid} size={76} />
                 <div className="pid-id">{identity}</div>
@@ -628,7 +637,7 @@ export default function Player({ pid }: { pid: string }) {
             </div>
           ) : (
           <div className="rail">
-            <span className="rail-back" onClick={() => nav(-1)}>← Back</span>
+            <BackButton fallback="/players" />
             <Portrait pid={pid} />
             {identity}
 
@@ -668,14 +677,21 @@ export default function Player({ pid }: { pid: string }) {
               <div className="figcell">
                 <div className="figkey">{lastRow?.season ?? last} WAR</div>
                 <div className="figval">{lastRow ? fmtWar(lastRow.war) : "—"}</div>
+                {/* "did not play" and "no league seasons" are verdicts, and
+                    until the career rows are in there is nothing to give one
+                    on: both tiles said them for the half second every page
+                    load spends fetching, and for good if the fetch failed */}
                 <div className="figsub">{lastRow
                   ? `${pos}${lastRow.posRank ?? "—"} · ${lastRow.gp} games`
+                  : career === null ? (careerErr ? "didn't load" : "…")
                   : `did not play ${last}`}</div>
               </div>
               <div className="figcell">
                 <div className="figkey">Career WAR</div>
                 <div className="figval">{careerWar != null ? fmtWar(careerWar) : "—"}</div>
-                <div className="figsub">{firstYear ? `in league, since ${firstYear}` : "no league seasons"}</div>
+                <div className="figsub">{firstYear ? `in league, since ${firstYear}`
+                  : career === null ? (careerErr ? "didn't load" : "…")
+                  : "no league seasons"}</div>
               </div>
               {/* THE 3-YEAR WAR FIGURE WAS DROPPED (Max, 2026-10-14): it was the
                   strip's fifth figure, and the projection band below states
@@ -846,7 +862,9 @@ export default function Player({ pid }: { pid: string }) {
                 <span className="band-label">Career · league seasons</span>
                 <span className="band-note">Open a season for its week grid · WAR vs the best player left out of the startable pool</span>
               </div>
-              {career === null ? <div className="tnote" style={{ padding: `14px ${gut}px 18px` }}>Loading career…</div>
+              {career === null ? (careerErr
+                ? <DataError what="Career didn't load" />
+                : <div className="tnote" style={{ padding: `14px ${gut}px 18px` }}>Loading career…</div>)
                 : career.length === 0 ? <div className="tnote" style={{ padding: `14px ${gut}px 18px` }}>
                   No league seasons — this player has never been scored in the league.
                 </div> : <>
@@ -878,8 +896,19 @@ export default function Player({ pid }: { pid: string }) {
                         const on = r.season === wkSeason;
                         return (
                           <Fragment key={r.season}>
+                            {/* THE ROW IS THE CONTROL, so it takes focus and the
+                                keys a button takes. It was click-only: the week
+                                grid, the only place this page shows a season
+                                week by week, could not be opened without a
+                                pointer. Keys act on the row itself, never on
+                                something focused inside it. */}
                             <tr className={`${i % 2 ? "zebra " : ""}click${on ? " open" : ""}`}
+                              tabIndex={0} aria-expanded={on}
                               onClick={() => openSeason(r.season)}
+                              onKeyDown={e => {
+                                if (e.target !== e.currentTarget) return;
+                                if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openSeason(r.season); }
+                              }}
                               title={`${on ? "Close" : "Open"} ${r.season} week by week`}>
                               <td className="t fig strong">
                                 {r.season}

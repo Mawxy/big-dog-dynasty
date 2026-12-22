@@ -35,10 +35,19 @@
 .trx-chip:hover { color: var(--txt2); }
 .trx-chip.on { background: var(--sel); border-color: var(--rule-2); color: var(--txt); }
 .trx-chip:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
-/* the per-chip remove. A span rather than a nested <button>, because a button
-   inside a button is invalid markup and Safari drops the inner one. */
-.trx-chip .x { color: var(--dim2); font-size: 13px; letter-spacing: 0; }
+/* the per-chip remove. A button cannot hold a button (invalid markup, and
+   Safari drops the inner one), so a chip with a remove is a pill holding two
+   sibling buttons: the pill keeps the chip's border and fill, the buttons
+   carry the padding between them. */
+.trx-chip.duo { padding: 0; gap: 0; cursor: default; }
+.trx-chip .sel, .trx-chip .x {
+  align-self: stretch; background: none; border: 0; cursor: pointer;
+  font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit;
+}
+.trx-chip .sel { padding: 6px 5px 6px 12px; }
+.trx-chip .x { padding: 6px 11px 6px 6px; color: var(--dim2); font-size: 13px; letter-spacing: 0; }
 .trx-chip .x:hover { color: var(--bad); }
+.trx-chip .sel:focus-visible, .trx-chip .x:focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; }
 .trx-chip.add { color: var(--dim2); border-style: dashed; }
 
 /* ---- the two named panels -----------------------------------------------
@@ -152,6 +161,16 @@
 .trx-favor .row .bar { grid-area: bar; min-width: 0; }
 .trx-favor .row .b { grid-area: b; }
 .trx-favor .row .v { grid-area: v; }
+/* THE VERDICT GETS THE LINE, NOT THE FIGURE TRACK. "t t v" put it in the
+   4.6em column the figures are sized for (69px at 375): "Side A +30% ▾"
+   already broke in two there, and a named franchise ("Baby Billys Bible
+   Bonkers +30% ▾") stacked a word a line beside 230px of nothing. On a phone
+   the label and the verdict share the whole first line, one from each end;
+   the verdict keeps clear of the longest label and wraps only past that. */
+@media (max-width: 899px) {
+  .trx-favor .row .t { grid-area: 1 / 1 / 2 / -1; justify-self: start; }
+  .trx-favor .row .v { grid-area: 1 / 1 / 2 / -1; justify-self: end; max-width: calc(100% - 7.5em); }
+}
 .trx-favor .t {
   font: 600 11px/1.2 var(--cond); letter-spacing: .1em; text-transform: uppercase; color: var(--dim);
   white-space: nowrap;
@@ -200,6 +219,7 @@
   border-bottom: 1px dotted currentColor;
 }
 .trx-favor .vb .caret { letter-spacing: 0; }
+.trx-favor .vb .vm { white-space: nowrap; }
 .trx-favor .vb:hover, .trx-favor .vb.on { border-bottom-style: solid; }
 .trx-favor .vb:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
 

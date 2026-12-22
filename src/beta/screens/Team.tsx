@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Navigate, useParams, useSearchParams } from "react-router-dom";
 import type {
   Absences, EloFile, Franchises, Insights, Matchups, MatrixFile, PicksOwned, SummaryRow,
   Team as TeamT, Values, Weekly,
@@ -31,7 +31,7 @@ import TeamRivals from "./TeamRivals";
 import TeamRecords from "./TeamRecords";
 import { HistDrawer, startsBy, withHolder } from "./Players";
 import {
-  Band, DataError, IdCell, LensStrip, NUL, sgnWar, Spine, TapRow, useBetaPath,
+  BackButton, Band, DataError, IdCell, LensStrip, NUL, sgnWar, Spine, TapRow, useBetaPath,
   type IdTag,
 } from "../ui";
 import { RouteLink } from "../../components/RouteLink";
@@ -303,7 +303,6 @@ export default function Team() {
    * share one shape; the roster tables below keep the shell's own type ramp.
    */
   const mobile = useMobile();
-  const nav = useNavigate();
   // the written outlook, where the pipeline has one for this league (a 404
   // simply leaves the verdict panel out)
   const insights = useJson<Insights>(caps.projections ? "insights.json" : null).data;
@@ -969,7 +968,7 @@ export default function Team() {
             /* THE PHONE HEADER — the player page's, the team's picture where
                the headshot goes */
             <div className="pid-head">
-              <span className="rail-back" onClick={() => nav(-1)}>← Back</span>
+              <BackButton fallback="/teams" />
               <div className="pid-row">
                 <TeamAvatar src={shown.avatar} size={76} />
                 <div className="pid-id">{identity}</div>
@@ -984,7 +983,7 @@ export default function Team() {
             </div>
           ) : (
             <div className="rail">
-              <span className="rail-back" onClick={() => nav(-1)}>← Back</span>
+              <BackButton fallback="/teams" />
               <TeamAvatar src={shown.avatar} />
               {identity}
               {honorCareer.length > 0 && (

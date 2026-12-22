@@ -16,6 +16,12 @@
    ========================================================================== */
 
 :root {
+  /* THE DEFAULT PALETTE IS DARK, AND THE BROWSER HAS TO BE TOLD. Every
+     opt-in theme below declares its scheme; Original, the one that sets no
+     attribute, did not, so on the default board the browser drew its own
+     parts for a light page: white scrollbars under the draft board and every
+     sideways table, and a white option list on the week picker. */
+  color-scheme: dark;
   --deep: #05070a;
   --bg: #0c0f13;
   --band: #11161c;
@@ -83,8 +89,13 @@
   --wr-mark: #4a94e8;
   --te-mark: #e8813a;
 
-  --sans: Archivo, system-ui, -apple-system, sans-serif;
-  --cond: "Saira Condensed", "Archivo Narrow", system-ui, sans-serif;
+  /* Public Sans first: it is the only face index.html loads now. The shell
+     re-points both roles to it anyway (`.v3.mf` in beta/mobile/mobile.css);
+     this is for what draws before the shell mounts or outside it, the boot
+     "Loading…" and the two error panels, which used to pull Archivo and Saira
+     Condensed down for one line of text. */
+  --sans: "Public Sans", Archivo, system-ui, -apple-system, sans-serif;
+  --cond: "Public Sans", "Saira Condensed", "Archivo Narrow", system-ui, sans-serif;
 
   --pad: 26px;          /* page gutter */
   --bar-track: var(--rule);
@@ -1175,6 +1186,8 @@ button.dband {
 }
 button.dband .caret { display: inline-block; width: 16px; }
 button.dband:hover .band-label { color: var(--txt2); }
+/* the link that goes with a fold band: its own line under it */
+.dband-go { display: block; padding: 8px var(--pad) 10px; }
 
 /* Sleeper-style draft board: rows are rounds, columns the pick within the
    round. Cells are tinted 16% by position over --bg — the one background the
@@ -1401,6 +1414,8 @@ button.dband:hover .band-label { color: var(--txt2); }
   color: var(--dim);
 }
 .rail-back:hover { color: var(--txt); text-decoration: none; }
+/* it is a <button> now (a keyboard has to be able to press it): no chrome */
+button.rail-back { background: none; border: 0; padding: 0; text-align: left; }
 /* THE PORTRAIT (components/Portrait). NO FRAME (Max, 2026-09-02): ESPN's
    headshots are cutouts on a transparent ground, and a --band square with a
    --rule border behind one read as a gray box with a head pasted on it. The
@@ -1841,7 +1856,9 @@ table.wktbl { width: auto; background: transparent; }
    full-width screens that have no rail. */
 
 /* ---- league home: activity + movers feeds ------------------------------ */
-.feeds { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; }
+/* min(…, 100%): a bare 320px floor is wider than the content box of a 320px
+   phone (or a zoomed one), and the whole page scrolled sideways */
+.feeds { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 18px; }
 /* The band lives on the PANEL, not the table. Grid already stretches the two
    panels to the same height, but a table is only as tall as its rows — so with
    the background on the table, a five-row trade feed and a five-row waiver feed

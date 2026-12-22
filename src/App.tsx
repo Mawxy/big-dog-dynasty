@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { HashRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import type { LeagueEntry, Leagues, MatrixCurve, Meta, PlayersMin } from "./lib/types";
-import { BUST_PARAM, j, jl, retry, setBust, setLeagueBase, setVersion } from "./lib/data";
+import { BUST_PARAM, forgetMissing, j, jl, retry, setBust, setLeagueBase, setVersion } from "./lib/data";
 import { pageview } from "./lib/analytics";
 import { DEFAULT_CURVE, ModelContext, isCurve } from "./lib/model";
 import { CLASSIC_SEG, LeagueContext, classicToBeta, leagueSeg, resolveLeague, useLeague } from "./lib/context";
@@ -22,7 +22,14 @@ const BetaShell = lazy(() => import("./beta/BetaShell"));
  *  collector's automatic counting is off in index.html. */
 function Track() {
   const loc = useLocation();
-  useEffect(() => { pageview(loc.pathname); }, [loc.pathname]);
+  useEffect(() => {
+    // A screen is `/<league>/<screen>…`. Anything shorter only redirects: a
+    // landing on the bare address used to count three views, `/`, `/big-dog`
+    // and the screen it ended on, so the dashboard listed two pages that do
+    // not exist, each with as many hits as the site has landings.
+    if (loc.pathname.split("/").filter(Boolean).length < 2) return;
+    pageview(loc.pathname);
+  }, [loc.pathname]);
   return null;
 }
 
@@ -138,7 +145,7 @@ export default function App() {
       </div>
       <div className="acts">
         <button type="button" className="retry"
-          onClick={() => { setErr(""); setAttempt(a => a + 1); }}>Try again</button>
+          onClick={() => { forgetMissing(); setErr(""); setAttempt(a => a + 1); }}>Try again</button>
         <button type="button" className="retry"
           onClick={() => window.location.reload()}>Reload</button>
       </div>
