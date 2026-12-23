@@ -129,6 +129,9 @@
 }
 .v3.mf .mf-back:active { background: var(--chip); }
 
+/* the rail's show / hide control. Desktop only: a phone has no rail. */
+.v3.mf .mf-rail { display: none; }
+
 /* search: a glyph at rest, the whole bar while open */
 .v3.mf .v3-find { margin-left: 0; gap: 4px; }
 .v3.mf .v3-find .findbtn {
@@ -711,6 +714,18 @@
   .v3.mf .v3-nav .railgrp { padding: 18px 10px 6px; font: 600 12px/1 var(--ui); color: var(--dim); }
   .v3.mf .v3-nav a.sub { height: 38px; padding-left: 46px; font-size: 14px; color: var(--dim); }
   .v3.mf .v3-nav a.sub.on { background: var(--chip); }
+  .v3.mf .mf-rail {
+    flex: 0 0 auto;
+    display: grid; place-items: center;
+    width: var(--tap); height: var(--tap); padding: 0;
+    margin-left: -12px;
+    border: 0; border-radius: var(--r-pill);
+    background: none; color: var(--dim); cursor: pointer;
+  }
+  .v3.mf .mf-rail:hover { background: var(--chip); color: var(--txt); }
+  /* the back step's own -12px was for sitting on the gutter, which the rail
+     control now does */
+  .v3.mf .mf-rail + .mf-back { margin-left: -4px; }
   .v3.mf .v3-mast .lg { flex: 0 1 auto; }
   .v3.mf .v3-find { margin-left: auto; }
   /* the field is resident on the rail layout, so its reveal button is not */
@@ -1845,7 +1860,8 @@
   .v3.mf .v3tbl.roster, .v3.mf .v3tbl.pm-tbl { --figw: 84px; }
   /* 80px where there is room; on a narrow desktop the columns give some back
      so eight of them (the QB board) never squeeze the name under ~240px.
-     208px is the rail, 320px the rank and a readable name. */
+     --railw is the rail (0 when it is collapsed), 320px the rank and a
+     readable name. */
   /* THE FIGURE SITS IN THE MIDDLE OF ITS COLUMN, NOT AGAINST ITS RIGHT EDGE
      (Max, 2026-11-10). A right-aligned figure with a small right pad left
      ~42px of air on its left and 12px on its right, so between two group
@@ -1857,16 +1873,16 @@
 
      --figw: 88px on the stat boards where there is room; on a narrow desktop
      the columns give some back so eight of them (the QB board) never squeeze
-     the name under ~240px (208px is the rail, 320px the rank and a readable
+     the name under ~240px (--railw is the rail, 320px the rank and a readable
      name). The value boards hold wider figures ("10,348") and a wider header
      ("FantasyCalc"), and at most six columns, so they take a wider one. */
-  .v3.mf .v3tbl.plx-tbl { --figw: clamp(64px, calc((100vw - 528px) / 9), 88px); --figc: 34px; }
-  .v3.mf .v3tbl.plx-tbl.plx-cur { --figw: clamp(88px, calc((100vw - 528px) / 6), 108px); --figc: 46px; }
+  .v3.mf .v3tbl.plx-tbl { --figw: clamp(64px, calc((100vw - var(--railw) - 320px) / 9), 88px); --figc: 34px; }
+  .v3.mf .v3tbl.plx-tbl.plx-cur { --figw: clamp(88px, calc((100vw - var(--railw) - 320px) / 6), 108px); --figc: 46px; }
   /* THE TEAMS STATS BOARD HAS ELEVEN FIGURE COLUMNS, not nine (Max,
      2026-11-12): on the nine-column budget they took 84px each at a 1280
      window and left the franchise name about 100px, which is three wrapped
      lines. Same rule, its own divisor. */
-  .v3.mf .v3tbl.plx-tbl.tmx-stats { --figw: clamp(64px, calc((100vw - 528px) / 11.5), 88px); }
+  .v3.mf .v3tbl.plx-tbl.tmx-stats { --figw: clamp(64px, calc((100vw - var(--railw) - 320px) / 11.5), 88px); }
   .v3.mf .v3tbl.plx-tbl { --figp: calc((var(--figw) - var(--figc)) / 2); }
   .v3.mf .v3tbl.plx-tbl thead tr.plx-cols th.n {
     min-width: var(--figw); padding-left: 4px; padding-right: var(--figp);

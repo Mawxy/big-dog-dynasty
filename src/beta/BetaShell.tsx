@@ -92,6 +92,15 @@ const HUB_OF: Record<string, string> = {
   playoffs: "league", recaps: "league",
 };
 
+/** the desktop rail put away (Max, 2026-12-23), remembered per device */
+const RAIL_KEY = "warboard.v3.rail";
+function readRailOff(): boolean {
+  try { return window.localStorage.getItem(RAIL_KEY) === "off"; } catch { return false; }
+}
+function writeRailOff(off: boolean) {
+  try { window.localStorage.setItem(RAIL_KEY, off ? "off" : "on"); } catch { /* private mode */ }
+}
+
 /**
  * THE SHELL, wrapped in the one thing above it: a retry key.
  *
@@ -262,6 +271,12 @@ function BetaBoard({ base }: { base: string }) {
      that grew a sixth entry. */
   const active = tabs.some(t => t.id === seg) ? seg : HUB_OF[seg] ?? "";
 
+  /* THE RAIL COLLAPSES, DESKTOP ONLY (Max, 2026-12-23), and the page takes its
+     width. The class means nothing under 900px, so a phone keeps its tab bar
+     whatever a wider window on the same device last chose. */
+  const [railOff, setRailOff] = useState(readRailOff);
+  const toggleRail = () => { writeRailOff(!railOff); setRailOff(!railOff); };
+
   const [sheet, setSheet] = useState(false);
   /* The masthead has two states, and this is the second one: searching. Held
      here rather than inside MastSearch because it is the WHOLE bar that changes
@@ -308,8 +323,16 @@ function BetaBoard({ base }: { base: string }) {
       {/* ONE INTERFACE (Max, 2026-11-17): the mobile-first UI is the board.
           The previous look and its switch are gone. `mf` stays on the root
           because every rule in mobile.css is scoped under `.v3.mf`. */}
-      <div className="v3 mf">
+      <div className={`v3 mf${railOff ? " norail" : ""}`}>
         <header className={`v3-mast${finding ? " finding" : ""}`}>
+          {/* In the bar rather than on the rail, so the control that hides the
+              rail is also the one that brings it back. */}
+          <button type="button" className="mf-rail" onClick={toggleRail}
+            aria-expanded={!railOff} aria-controls="v3-rail"
+            aria-label={railOff ? "Show sidebar" : "Hide sidebar"}
+            title={railOff ? "Show sidebar" : "Hide sidebar"}>
+            <Icon id="rail" />
+          </button>
           {/* THE BACK STEP lives IN the bar, where a thumb already expects
               it. Every screen below a tab needs an on-screen way back: an iOS
               web clip has no browser chrome at all. The player page is the
@@ -420,7 +443,7 @@ function BetaBoard({ base }: { base: string }) {
           </ErrorBoundary>
         </main>
 
-        <nav className={`v3-nav${barAway ? " away" : ""}`} aria-label="Sections">
+        <nav id="v3-rail" className={`v3-nav${barAway ? " away" : ""}`} aria-label="Sections">
           <div className="railtop">{meta.league}<b>WAR Board</b></div>
           {tabs.map(t => {
             const to = `${base}/${t.id}`;

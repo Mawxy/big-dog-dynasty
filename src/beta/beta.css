@@ -702,10 +702,17 @@
    ========================================================================== */
 
 @media (min-width: 900px) {
-  .v3 { --v3pad: 22px; padding-bottom: 0; padding-left: 208px; }
+  /* THE RAIL'S WIDTH, IN ONE PLACE, because it can be put away (Max,
+     2026-12-23). Everything that has to know what the rail takes (the page's
+     left edge, the centred sheet, the stat boards' column budget) reads
+     --railw, so collapsing it is one value going to zero. */
+  .v3 { --railw: 208px; --v3pad: 22px; padding-bottom: 0; padding-left: var(--railw); }
+  .v3.norail { --railw: 0px; }
+  /* gone, not slid off-screen: its links must leave the tab order with it */
+  .v3.norail .v3-nav { display: none; }
 
   .v3-nav {
-    top: 0; right: auto; bottom: 0; width: 208px;
+    top: 0; right: auto; bottom: 0; width: var(--railw);
     flex-direction: column; align-items: stretch;
     border-top: 0; border-right: 1px solid var(--rule);
     padding: 0; overflow-y: auto;
@@ -755,11 +762,12 @@
   /* the sheet is a phone pattern; on desktop the rail already lists the
      leagues, so the switcher opens centered rather than climbing from the edge.
      Centered on the CONTENT column, not the viewport: the sheet is fixed, so
-     50% is the viewport's middle and the 208px rail pushes the content's middle
-     104px to the right of it — hence half the width back, then 104 forward. */
+     50% is the viewport's middle and the rail pushes the content's middle half
+     its own width to the right of it — hence half the sheet's width back, then
+     half the rail's forward. */
   .v3-sheet {
     left: 50%; right: auto; bottom: auto; top: 12vh; width: 420px;
-    margin-left: calc(-210px + 104px);
+    margin-left: calc(-210px + var(--railw) / 2);
     border: 1px solid var(--rule);
   }
 

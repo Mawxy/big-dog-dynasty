@@ -59,6 +59,13 @@ const PATHS: Record<string, ReactNode> = {
     </>
   ),
   back: <path d="M14.5 5.5 8 12l6.5 6.5" />,
+  /* the desktop rail's show / hide control: a window with its left column */
+  rail: (
+    <>
+      <rect x="4" y="5" width="16" height="14" rx="2" />
+      <path d="M9.5 5v14" />
+    </>
+  ),
   up: <path d="M5.5 14.5 12 8l6.5 6.5" />,
   close: <path d="M6 6l12 12M18 6 6 18" />,
 };
