@@ -264,5 +264,54 @@ class TestPositionNeutrality(unittest.TestCase):
         self.assertLess(qb[0], te[1])
 
 
+class TestAScoredGameWithNoWinnerWaits(unittest.TestCase):
+    """2026-12-29: both week-16 semifinals had final scores and `w: null`,
+    because Sleeper posts a bracket winner a day or so after the week is
+    scored. The side that had outscored its opponent summed to 1 - baseline
+    against an expected 0 - baseline and the nightly died on the efficiency
+    assert. A game with no result has nothing to allocate."""
+
+    def _season(self, tmp, semi_winner):
+        ld, raw = Path(tmp) / "data", Path(tmp) / "raw"
+        (ld / "2026").mkdir(parents=True)
+        (raw / "2026" / "matchups").mkdir(parents=True)
+        team = lambda rid, pts: {                                 # noqa: E731
+            "roster_id": rid, "starters": [f"p{rid}a", f"p{rid}b"],
+            "players_points": {f"p{rid}a": pts / 2, f"p{rid}b": pts / 2}}
+        weeks = {15: [team(1, 140.0), team(3, 146.0)],
+                 16: [team(2, 150.0), team(3, 120.0)]}
+        for wk, rows in weeks.items():
+            (raw / "2026" / "matchups" / f"week_{wk:02d}.json").write_text(
+                json.dumps(rows), encoding="utf-8")
+        (raw / "players.json").write_text("{}", encoding="utf-8")
+        (raw / "2026" / "league.json").write_text("{}", encoding="utf-8")
+        (ld / "players_min.json").write_text("{}", encoding="utf-8")
+        pids = [f"p{r}{x}" for r in (1, 2, 3) for x in "ab"]
+        (ld / "2026" / "weekly.json").write_text(json.dumps(
+            {p: [[w, 10.0 + w + i, 0, 0, 0, 0] for w in range(1, 6)]
+             for i, p in enumerate(pids)}), encoding="utf-8")
+        (ld / "2026" / "bracket.json").write_text(json.dumps({"winners": [
+            {"r": 1, "week": 15, "p": None, "t1": 1, "t2": 3, "w": 3, "l": 1},
+            {"r": 2, "week": 16, "p": None, "t1": 2, "t2": 3,
+             "w": semi_winner, "l": None if semi_winner is None else 3},
+        ]}), encoding="utf-8")
+        return ld, raw
+
+    def test_an_undecided_scored_game_is_skipped_not_a_crash(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ld, raw = self._season(tmp, None)
+            wpa, games = playoff_wpa.season_wpa("2026", ld, raw)
+        self.assertEqual(sorted(games), ["15.1"])
+        self.assertAlmostEqual(sum(r["ws"] for r in wpa.values()), 1.0, places=3)
+        self.assertNotIn("p2a", wpa)             # the bye team has not played a decided game
+
+    def test_the_same_game_counts_once_its_winner_is_known(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ld, raw = self._season(tmp, 2)
+            wpa, games = playoff_wpa.season_wpa("2026", ld, raw)
+        self.assertEqual(sorted(games), ["15.1", "16.2"])
+        self.assertAlmostEqual(sum(r["ws"] for r in wpa.values()), 2.0, places=3)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

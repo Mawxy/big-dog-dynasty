@@ -54,6 +54,60 @@ def future_pick_seasons(newest, farthest, drafts):
     drafted = any(d.get("status") == "complete" for d in drafts or [])
     return list(range(int(newest) + (1 if drafted else 0), int(farthest) + 1))
 
+def call_bracket(br, pts_of, ps_start):
+    """Sleeper's bracket with the games it has not called yet called from the
+    final scores. Returns (games, called): `games` are copies in Sleeper's own
+    shape, `called` lists (week, t1, t2, winner) for each one decided here.
+
+    WHY (Max, 2026-12-29). Sleeper scores a week and marks its bracket games
+    decided in two separate steps, a day or so apart. On the Tuesday after a
+    playoff week the frozen week dump is final while `w` is still null, so the
+    site had a finished semifinal with no winner and a title game with no
+    teams, and playoff_wpa.py tripped its efficiency assert on a game that had
+    a score and no result. The scores are in hand, so the game is called here.
+
+    The rule is the one playoffTree.ts and week_odds.scored_playoff_games
+    already use, so the three agree:
+
+      * a game is called only when BOTH sides have points for its week.
+        `pts_of` reads the frozen week dumps, and sleeper_pull freezes a week
+        only once all of it is played, so a live week is never called;
+      * the higher score wins. Level on points is NOT called: Sleeper's
+        tiebreak decides that one and its bracket will say;
+      * an empty side is filled from `t1_from` / `t2_from` once the game it
+        points at is decided, which is how the final gets its two teams;
+      * anything Sleeper HAS published is kept as is. A game is only ever
+        called while its `w` is null, so when Sleeper posts a result (a stat
+        correction that flips a close one included) the next build takes
+        Sleeper's.
+
+    Checked against every finished season on file: blanking 2022-2025 and
+    calling all 56 winners- and losers-bracket games from scores alone
+    reproduces Sleeper's own brackets exactly."""
+    games = [dict(m) for m in br or []]
+    by_m = {g.get("m"): g for g in games}
+    called = []
+    for g in sorted(games, key=lambda g: (g["r"], g["m"])):
+        for side in ("t1", "t2"):
+            src = g.get(side + "_from")
+            if g.get(side) is None and isinstance(src, dict):
+                for key in ("w", "l"):
+                    feeder = by_m.get(src.get(key))
+                    if feeder and feeder.get(key) is not None:
+                        g[side] = feeder[key]
+        if g.get("w") is not None:
+            continue
+        t1, t2 = g.get("t1"), g.get("t2")
+        if not isinstance(t1, int) or not isinstance(t2, int):
+            continue
+        wk = ps_start + g["r"] - 1
+        a, b = pts_of(t1, wk), pts_of(t2, wk)
+        if a is None or b is None or a == b:
+            continue
+        g["w"], g["l"] = (t1, t2) if a > b else (t2, t1)
+        called.append((wk, t1, t2, g["w"]))
+    return games, called
+
 def guard_write(path, obj, content=None):
     """Write JSON, but refuse to replace a non-empty committed file with empty
     output — that's how a run against a missing/partial dump silently empties
@@ -589,6 +643,23 @@ def main():
         # a bracket is only saved once Sleeper has one, so absent is "none yet"
         wb = read_json_optional(wbf, [])
         lb = read_json_optional(lbf, [])
+        ps_start = league.get("settings", {}).get("playoff_week_start", 15)
+
+        def _pts(rid, wk):
+            for e in mws.get(str(rid), []):
+                if e[0] == wk:
+                    return e[1]
+            return None
+
+        # Sleeper posts a playoff game's winner a day or so after its score is
+        # final. Call those games from the score now, so the placings below,
+        # bracket.json and everything that reads it move the morning the week
+        # is frozen. See call_bracket().
+        wb, called_w = call_bracket(wb, _pts, ps_start)
+        lb, called_l = call_bracket(lb, _pts, ps_start)
+        for wk, a, b, w in called_w + called_l:
+            print(f"  {season}: week {wk} playoff game {a} v {b} called for "
+                  f"roster {w} from final scores (Sleeper has not posted it)")
         n_playoff = len({r for m in wb for r in (m.get("t1"), m.get("t2")) if r})
         for m in wb:                                 # winners bracket: places 1..N
             if m.get("p") and m.get("w") and m.get("l"):
@@ -634,14 +705,6 @@ def main():
         #     has been decided, or the site renders a phantom bracket (real
         #     roster ids, no scores) for a season nobody has played.
         if any(m.get("w") for m in wb):
-            ps_start = league.get("settings", {}).get("playoff_week_start", 15)
-
-            def _pts(rid, wk):
-                for e in mws.get(str(rid), []):
-                    if e[0] == wk:
-                        return e[1]
-                return None
-
             def _games(br):
                 gs = []
                 for m in sorted(br, key=lambda g: (g["r"], g["m"])):

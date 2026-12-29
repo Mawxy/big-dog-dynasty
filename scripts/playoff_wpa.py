@@ -411,6 +411,17 @@ def season_wpa(season, ld, raw_root):
         # advances from them, so they never enter WPA (see module docstring).
         if g.get("p") and g["p"] > 1:
             continue
+        # DECIDED GAMES ONLY. A game can have a final score and no winner:
+        # Sleeper posts a bracket's `w` a day or so after the week is scored.
+        # Computing it anyway measured the side that outscored its opponent
+        # against a result of "nobody won" — off by exactly 1.0 — and tripped
+        # the efficiency assert below (2026-12-29, both week-16 semifinals).
+        # build_site_data.call_bracket() now calls a scored game itself, so
+        # what still arrives here undecided is a game level on points, which
+        # is Sleeper's tiebreak to call. It has no result to allocate until
+        # `w` lands, so it waits — the same gate won_games uses.
+        if g.get("w") is None:
+            continue
         wk = g["week"]
         wf = read_json_optional(raw_root / season / "matchups" / f"week_{wk:02d}.json") or []
         by_rid = {t.get("roster_id"): t for t in wf}
