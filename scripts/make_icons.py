@@ -1,6 +1,6 @@
 """Rasterize the Big Dog favicon geometry (public/favicon.svg) to touch-icon
-PNGs, stdlib only. The glyph is pure polygons and butt-capped lines, so exact
-coverage comes from 4x4 subpixel sampling — no SVG renderer needed.
+PNGs, stdlib only. The glyph is three flat polygons (crown, crown band, bone),
+so exact coverage comes from 4x4 subpixel sampling — no SVG renderer needed.
 
 Apple touch icons must be opaque (iOS floods transparency with black and
 rounds corners itself), so these carry the board field the SVG favicon
@@ -10,15 +10,21 @@ import struct, sys, zlib
 
 BG = (0x0C, 0x0F, 0x13)
 ACC = (0xF5, 0xC5, 0x18)
-DY = 0.7  # the favicon's vertical recentre of the 24-unit glyph
+# The favicon fills its 24-unit box because a tab draws it at 16px. A
+# home-screen icon gets its corners rounded by the OS, so the glyph is drawn
+# smaller about the centre to keep clear of them.
+SCALE = 0.86
 
-HEAD = [(4, 5.5), (6.8, 3), (9.4, 6), (14.6, 6), (17.2, 3), (20, 5.5),
-        (20, 12.5), (17.2, 15.5), (17.2, 19.5), (6.8, 19.5), (6.8, 15.5),
-        (4, 12.5)]
-NOSE = [(11, 16.6), (13, 16.6), (12.65, 18.2), (11.35, 18.2)]
-# (x1, y1, x2, y2, stroke-width) — the hm-dog mask's ear notches and mouth
-CUTS = [(7, 4.3, 8.5, 6.1, 1.05), (17, 4.3, 15.5, 6.1, 1.05),
-        (7.4, 15.2, 16.6, 15.2, 1.05)]
+# THE CROWN AND BONE (Max, 2026-12-29) — the same three polygons as
+# public/favicon.svg, already centred in the box. Change both together.
+CROWN = [(3.5, 10.1), (3.5, 4), (7.8, 8.4), (12, 2.8), (16.2, 8.4),
+         (20.5, 4), (20.5, 10.1)]
+BAND = [(3.5, 11.1), (20.5, 11.1), (20.5, 12.8), (3.5, 12.8)]
+BONE = [(4, 15), (7.2, 15), (7.2, 16.9), (16.8, 16.9), (16.8, 15), (20, 15),
+        (20, 17.5), (18.8, 17.5), (18.8, 18.7), (20, 18.7), (20, 21.2),
+        (16.8, 21.2), (16.8, 19.3), (7.2, 19.3), (7.2, 21.2), (4, 21.2),
+        (4, 18.7), (5.2, 18.7), (5.2, 17.5), (4, 17.5)]
+SHAPES = (CROWN, BAND, BONE)
 
 
 def in_poly(pts, x, y):
@@ -30,24 +36,11 @@ def in_poly(pts, x, y):
     return inside
 
 
-def on_line(x1, y1, x2, y2, w, x, y):
-    dx, dy = x2 - x1, y2 - y1
-    t = ((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy)
-    if not 0 <= t <= 1:  # butt caps: nothing past the endpoints
-        return False
-    px, py = x1 + t * dx, y1 + t * dy
-    return (x - px) ** 2 + (y - py) ** 2 <= (w / 2) ** 2
-
-
-def dog_coverage(x, y):
-    """Subpixel test in 24-unit glyph space: yellow iff inside the head and
-    outside every negative-space detail."""
-    y -= DY
-    if not in_poly(HEAD, x, y):
-        return False
-    if in_poly(NOSE, x, y):
-        return False
-    return not any(on_line(*c, x, y) for c in CUTS)
+def mark_coverage(x, y):
+    """Subpixel test in 24-unit icon space: yellow iff inside the crown, its
+    band or the bone, after undoing the icon's shrink about the centre."""
+    x, y = 12 + (x - 12) / SCALE, 12 + (y - 12) / SCALE
+    return any(in_poly(p, x, y) for p in SHAPES)
 
 
 def render(size):
@@ -56,7 +49,7 @@ def render(size):
     for py in range(size):
         row = bytearray([0])  # filter byte: None
         for px in range(size):
-            hits = sum(dog_coverage((px + sx) * s, (py + sy) * s)
+            hits = sum(mark_coverage((px + sx) * s, (py + sy) * s)
                        for sx in sub for sy in sub)
             a = hits / 16
             row += bytes(round(b * (1 - a) + f * a) for b, f in zip(BG, ACC))
