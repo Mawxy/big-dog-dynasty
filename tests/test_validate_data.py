@@ -33,6 +33,32 @@ import validate_data as vd                                       # noqa: E402
 POINTS_MODEL = ("points-first: ppg and games from gradient-boosted trees on "
                 "league history")
 
+# NO TEST HERE WRITES A REAL ANNOTATION. vd.warn() prints a `::warning` line
+# whenever GITHUB_ACTIONS is "true", and tests.yml runs this suite IN Actions,
+# so every test that fed a check stale data on purpose put its fixture on the
+# Tests run page as if it were a finding: "values.json was fetched 2026-10-04,
+# 2 days ago" on a December run, a defense grid "through week 3" (Max,
+# 2026-12-29). A warning that is not a warning teaches people to ignore the
+# real ones. The variable is cleared for the whole module; the one test that
+# checks the annotation itself turns it back on and captures stdout.
+_NOT_IN_ACTIONS = mock.patch.dict(os.environ, {"GITHUB_ACTIONS": ""})
+
+
+def setUpModule():
+    _NOT_IN_ACTIONS.start()
+
+
+def tearDownModule():
+    _NOT_IN_ACTIONS.stop()
+
+
+class TestNoFixtureReachesTheRunPage(unittest.TestCase):
+    def test_a_warning_raised_under_test_prints_no_annotation(self):
+        out = io.StringIO()
+        with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(out):
+            vd.warn("a fixture, not a finding")
+        self.assertEqual(out.getvalue(), "")
+
 
 class Tree:
     """A league directory carrying only what the check under test reads."""
